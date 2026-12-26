@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Word Search</title>
+<meta name="description" content="Type any theme and get a word search about it. Pick your own highlighter color.">
+<meta name="theme-color" content="#f7f9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#12181f" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Word Search">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- Home -->
+<main id="home" class="screen">
+  <header class="bar">
+    <h1>Word Search</h1>
+    <button class="icon_button" data-open="settings_sheet" aria-label="Settings">
+      <svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg>
+    </button>
+  </header>
+
+  <form id="theme_form">
+    <label for="theme_input">What should it be about?</label>
+    <div class="theme_line">
+      <span id="theme_marker" aria-hidden="true"></span>
+      <input id="theme_input" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-describedby="theme_message">
+    </div>
+    <p id="theme_message" role="status"></p>
+    <div id="recent_themes" class="recent"></div>
+    <button id="theme_button" class="primary">Make my puzzle</button>
+  </form>
+
+  <fieldset class="segments" id="difficulty_picker"><legend>Difficulty</legend></fieldset>
+  <div class="field"><h2>Highlighter</h2><div class="pens"></div></div>
+
+  <section id="continue_section" hidden><h2>Keep going</h2><div id="continue_list"></div></section>
+  <section id="categories"></section>
+</main>
+
+<!-- Puzzle -->
+<main id="play" class="screen" hidden>
+  <header class="bar">
+    <a class="icon_button" href="#" aria-label="Back to themes"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <div class="play_title"><h1 id="play_name"></h1><p id="play_status"></p><output id="trace" aria-live="off"></output></div>
+    <button id="hint_button" class="text_button">Hint</button>
+  </header>
+  <div id="board_area"><svg id="board" tabindex="0" role="application" aria-label="Letter grid. Use the arrow keys to move, and Enter to mark the first and last letter of a word."></svg></div>
+  <ul id="word_list" aria-label="Words to find"></ul>
+  <div class="pens"></div>
+  <p id="announce" class="hidden_text" role="status"></p>
+</main>
+
+<!-- Finished -->
+<dialog id="finished_sheet" aria-labelledby="finished_title">
+  <h2 id="finished_title"></h2>
+  <p id="finished_text"></p>
+  <button id="again_button" class="primary">Another one like this</button>
+  <button id="harder_button" class="secondary">Make it harder</button>
+  <button id="home_button" class="secondary">Pick a new theme</button>
+</dialog>
+
+<!-- Settings -->
+<dialog id="settings_sheet" aria-labelledby="settings_title">
+  <header><h2 id="settings_title">Settings</h2><button class="text_button" data-close>Done</button></header>
+
+  <h3>Word directions</h3>
+  <label class="switch"><span>Match the difficulty</span><input type="checkbox" id="match_directions"></label>
+  <div id="compass" role="group" aria-label="Directions words can run"></div>
+  <p class="note" id="directions_note"></p>
+
+  <h3>While playing</h3>
+  <label class="switch"><span>Show the timer</span><input type="checkbox" id="show_timer"></label>
+
+  <h3>Playing offline</h3>
+  <p class="note">The built-in categories work offline after your first visit. Download the rest to type any theme without a connection (about 30 MB).</p>
+  <button id="download_button" class="secondary">Download all themes</button>
+
+  <h3>Saved puzzles</h3>
+  <p class="note" id="saves_note"></p>
+  <button id="delete_button" class="secondary danger">Delete saved puzzles</button>
+
+  <p class="note credit">Typed themes use data from <a href="https://conceptnet.io">ConceptNet 5</a> and ConceptNet Numberbatch, by Luminoso Technologies, Inc., and word frequencies from wordfreq, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
