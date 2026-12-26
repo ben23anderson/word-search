@@ -5,7 +5,7 @@ import { SHARDS, findTheme, ownWords } from './themes.js';
 import { dailyTheme, makeDaily, streak, today } from './daily.js';
 import { checkPuzzle, packPuzzle, unpackPuzzle } from './share.js';
 import { cloud_ready } from './cloud.js';
-import { claimWord, createRoom, joinRoom, linkNextRoom, startRace, watchRoom } from './together.js';
+import { SEATS, claimWord, createRoom, joinRoom, linkNextRoom, startRace, watchRoom } from './together.js';
 import { leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
 import { playFinished, playFound, playSwipe, wakeSound } from './sound.js';
 import * as store from './store.js';
@@ -128,8 +128,16 @@ function drawPlayers() {
   $('together_options').hidden = !together;
   $('together_note').textContent = settings.together_mode === 'team'
     ? 'Up to six phones, one puzzle. Find the words as a team.' : 'Up to six phones, one puzzle. Whoever marks a word first keeps it.';
+  drawInviteNote();
   $('race_note').hidden = $('second_pens').hidden = !race;
   $('pens_label').textContent = race ? 'Player 1' : 'Highlighter';
+}
+
+/** @private Says which theme the invite will use. */
+function drawInviteNote() {
+  const typed = $('theme_input').value.trim();
+  $('invite_note').textContent = typed ? `Makes a puzzle about ${typed}, then gives you a link to send.`
+    : 'Makes a surprise puzzle, then gives you a link to send. To choose, type a theme above or tap a category below.';
 }
 
 /** @private */
@@ -200,17 +208,21 @@ function setThemeText(text) {
   $('theme_input').value = text;
   $('theme_marker').textContent = text;
   $('theme_form').classList.toggle('has_text', Boolean(text));
+  drawInviteNote();
 }
 
 /** @private Starts the typed theme, or a surprise if the line is empty. */
 async function startTyped() {
   const typed = $('theme_input').value.trim();
   const text = typed || curated_themes[Math.floor(Math.random() * curated_themes.length)].name;
-  $('theme_button').disabled = true;
+  $('theme_button').disabled = $('invite_friends_button').disabled = true;
+  $('invite_note').textContent = 'Getting your game ready\u2026';
   $('theme_message').textContent = 'Gathering words\u2026';
   const problem = await start(text);
-  $('theme_button').disabled = false;
+  $('theme_button').disabled = $('invite_friends_button').disabled = false;
+  drawInviteNote();
   $('theme_message').textContent = problem ?? '';
+  if (problem) $('invite_note').textContent = problem;
   if (problem || !typed) return;
   settings.recent_themes = [text, ...settings.recent_themes.filter(theme => theme.toLowerCase() !== text.toLowerCase())].slice(0, 8);
   store.saveSettings();
@@ -632,7 +644,11 @@ function nameTag({ seat, name }, ...extra) {
 
 /** @private */
 function drawRoom() {
-  $('room_bar').replaceChildren(...roomScores().map(player => nameTag(player, make('b', { textContent: player.score }))));
+  const tags = roomScores().map(player => nameTag(player, make('b', { textContent: player.score })));
+  if (tags.length < SEATS && !game.finished_at) {
+    tags.push(make('li', { className: 'add' }, make('button', { type: 'button', textContent: 'Invite', onclick: () => { invite = true; drawRoomSheet(); } })));
+  }
+  $('room_bar').replaceChildren(...tags);
 }
 
 /** @private Follows a game that lives in the database. */
@@ -695,8 +711,9 @@ function applyRoom({ players, finds, started_at, next_room }, first) {
 function drawRoomSheet() {
   const { mode, is_host, started_at, players } = game.room;
   const waiting = mode === 'race' && !started_at && !game.finished_at;
+  const was_waiting = $('play').classList.contains('waiting');
   $('play').classList.toggle('waiting', waiting);
-  if (mode === 'race' && started_at && $('room_sheet').open) $('room_sheet').close();
+  if (was_waiting && !waiting && $('room_sheet').open) $('room_sheet').close();
   if ((waiting || invite) && !$('room_sheet').open) $('room_sheet').showModal();
   invite = false;
   $('room_title').textContent = mode === 'race' ? 'Race together' : 'Play together';
@@ -704,12 +721,12 @@ function drawRoomSheet() {
     : waiting ? 'Send the link. Start when everyone is here.' : 'Send the link. Friends can join at any time.';
   $('room_players').replaceChildren(...[...players].sort((a, b) => a.seat - b.seat).map(player => nameTag(player)));
   $('begin_button').hidden = waiting && !is_host;
-  $('begin_button').textContent = waiting ? 'Start the race' : 'Start playing';
+  $('begin_button').textContent = waiting ? 'Start the race' : foundCount(game) ? 'Keep playing' : 'Start playing';
 }
 
 /** @private Starts the race, or simply closes the invite for a team. */
 async function begin() {
-  if (game.room.mode === 'team') return $('room_sheet').close();
+  if (game.room.mode === 'team' || game.room.started_at) return $('room_sheet').close();
   $('begin_button').disabled = true;
   try {
     await startRace(game.room.id);
@@ -898,10 +915,11 @@ $('theme_input').oninput = event => { setThemeText(event.target.value); $('theme
 $('theme_input').onscroll = event => { $('theme_marker').scrollLeft = event.target.scrollLeft; };
 $('theme_form').onsubmit = event => { event.preventDefault(); document.activeElement.blur(); startTyped(); };
 $('hint_button').onclick = giveHint;
+$('invite_friends_button').onclick = startTyped;
 $('invite_button').onclick = event => sharePuzzle(event.currentTarget);
 $('begin_button').onclick = begin;
 $('leave_button').onclick = $('join_cancel').onclick = () => { location.hash = ''; };
-$('room_sheet').oncancel = event => { if (game?.room.mode === 'race') event.preventDefault(); };
+$('room_sheet').oncancel = event => { if (game?.room.mode === 'race' && !game.room.started_at) event.preventDefault(); };
 $('join_sheet').oncancel = event => event.preventDefault();
 $('join_form').onsubmit = event => { event.preventDefault(); join(); };
 document.querySelectorAll('.player_name').forEach(input => {

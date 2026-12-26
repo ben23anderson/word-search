@@ -33,26 +33,22 @@ export async function createRoom(puzzle, mode) {
  */
 export async function joinRoom(id, name, preferred_seat) {
   const { firebase, db, uid } = await withTimeout(connectPlayer());
-  const room = await withTimeout(firebase.getDocFromServer(firebase.doc(db, 'rooms', id)));
-  if (!room.exists()) return { problem: 'missing' };
-  const is_host = room.data().host === uid;
+  const seatDoc = seat => firebase.doc(db, 'rooms', id, 'players', String(seat));
 
-  const taken = await withTimeout(firebase.getDocsFromServer(firebase.collection(db, 'rooms', id, 'players')));
-  const mine = taken.docs.find(player => player.data().uid === uid);
-  if (mine) return { room: room.data(), seat: Number(mine.id), is_host };
+  // A transaction runs again if someone takes the same seat at the same moment.
+  // It also avoids brief watches, after which Firestore can go quiet for half a minute.
+  return withTimeout(firebase.runTransaction(db, async transaction => {
+    const [room, ...seats] = await Promise.all([firebase.doc(db, 'rooms', id), ...[...Array(SEATS).keys()].map(seatDoc)].map(ref => transaction.get(ref)));
+    if (!room.exists()) return { problem: 'missing' };
+    const found = { room: room.data(), is_host: room.data().host === uid };
 
-  // Try the player's own color first. Someone may take a seat at the same moment, so keep trying.
-  const full = new Set(taken.docs.map(player => Number(player.id)));
-  const order = [preferred_seat, ...Array(SEATS).keys()].filter((seat, i, all) => seat >= 0 && all.indexOf(seat) === i && !full.has(seat));
-  for (const seat of order) {
-    try {
-      await withTimeout(firebase.setDoc(firebase.doc(db, 'rooms', id, 'players', String(seat)), { uid, name: name || `Player ${seat + 1}` }));
-      return { room: room.data(), seat, is_host };
-    } catch (error) {
-      if (error.code !== 'permission-denied') throw error;
-    }
-  }
-  return { problem: 'full' };
+    const mine = seats.findIndex(seat => seat.data()?.uid === uid);
+    if (mine >= 0) return { ...found, seat: mine };
+    const seat = seats[preferred_seat]?.exists() === false ? preferred_seat : seats.findIndex(other => !other.exists());
+    if (seat < 0) return { problem: 'full' };
+    transaction.set(seatDoc(seat), { uid, name: name || `Player ${seat + 1}` });
+    return { ...found, seat };
+  }));
 }
 
 /**
@@ -60,29 +56,63 @@ export async function joinRoom(id, name, preferred_seat) {
  * only the parts that have loaded. Returns a function that stops watching.
  */
 export function watchRoom(id, changed, failed) {
-  let stopped = false, stops = [];
+  let stopped = false, stops = [], retry, wait = 1000;
   const state = {};
-  connectPlayer().then(({ firebase, db }) => {
-    if (stopped) return;
-    const update = part => { if (!stopped) changed(Object.assign(state, part)); };
-    const millis = time => time?.toMillis?.() ?? null;
-    stops = [
-      firebase.onSnapshot(firebase.doc(db, 'rooms', id), room => {
-        const { started_at, next_room } = room.data({ serverTimestamps: 'estimate' }) ?? {};
-        update({ started_at: millis(started_at), next_room });
-      }, failed),
-      firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'players'), players => {
-        update({ players: players.docs.map(player => ({ seat: Number(player.id), name: player.data().name })) });
-      }, failed),
-      firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'finds'), finds => {
-        update({ finds: finds.docs.map(find => {
-          const { seat, from, to, at } = find.data({ serverTimestamps: 'estimate' });
-          return { word: Number(find.id), seat: Number(seat), from, to, at: millis(at) };
-        }) });
-      }, failed),
-    ];
-  }).catch(failed);
-  return () => { stopped = true; stops.forEach(stop => stop()); };
+  const stopAll = () => { stops.forEach(stop => stop()); stops = []; };
+
+  // Firebase drops a watch for good once it is refused, so start all of them again.
+  const again = error => {
+    if (stopped || retry) return;
+    console.warn('Together:', error.code ?? error.message);
+    stopAll();
+    retry = setTimeout(() => { retry = null; watch(); }, wait);
+    wait = Math.min(wait * 2, 15000);
+    failed();
+  };
+
+  async function watch() {
+    try {
+      const { firebase, db } = await connectPlayer();
+      if (stopped) return;
+      const update = part => { if (!stopped) changed(Object.assign(state, part)); };
+      const millis = time => time?.toMillis?.() ?? null;
+      stops = [
+        firebase.onSnapshot(firebase.doc(db, 'rooms', id), room => {
+          const { started_at, next_room } = room.data({ serverTimestamps: 'estimate' }) ?? {};
+          update({ started_at: millis(started_at), next_room });
+        }, again),
+        firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'players'), players => {
+          update({ players: players.docs.map(player => ({ seat: Number(player.id), name: player.data().name })) });
+        }, again),
+        firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'finds'), finds => {
+          update({ finds: finds.docs.map(find => {
+            const { seat, from, to, at } = find.data({ serverTimestamps: 'estimate' });
+            return { word: Number(find.id), seat: Number(seat), from, to, at: millis(at) };
+          }) });
+        }, again),
+      ];
+    } catch (error) {
+      again(error);
+    }
+  }
+  watch();
+
+  // Firestore can stop sending changes without an error. Counting the finds costs
+  // one read, and shows when this phone has fallen behind.
+  const check = setInterval(async () => {
+    if (document.hidden || !state.finds || retry) return;
+    try {
+      const { firebase, db } = await connectPlayer();
+      const count = (await firebase.getCountFromServer(firebase.collection(db, 'rooms', id, 'finds'))).data().count;
+      await new Promise(resolve => setTimeout(resolve, 500));  // the change may be on its way
+      if (stopped || retry || state.finds.length >= count) return;
+      stopAll();
+      watch();
+    } catch {
+      // Offline: the watches report that themselves.
+    }
+  }, 4000);
+  return () => { stopped = true; clearTimeout(retry); clearInterval(check); stopAll(); };
 }
 
 /** Claims a word. Resolves to false if another player got it first. */
