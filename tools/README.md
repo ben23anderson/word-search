@@ -18,5 +18,6 @@ python3 tools/build_themes.py sources data --sample "dog,kitchen"   # dry run: p
 python3 tools/build_themes.py sources data
 ```
 
-The downloads total about 800 MB. After a rebuild, change `word_data_1` to the next number in both
+The downloads total about 800 MB. Words to remove or rescue by hand are listed in `reviewed_words.py`.
+After a rebuild, raise the number in `word_data_2` in both
 `sw.js` and `js/app.js`, so phones drop the old files.

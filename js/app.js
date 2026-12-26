@@ -6,13 +6,15 @@ import * as store from './store.js';
 
 const { settings } = store;
 const $ = id => document.getElementById(id);
+const DATA = 'word_data_2';  // must match sw.js
 const PENS = ['#ffd93b', '#7be07b', '#6fd0ff', '#ff9ecb', '#ffb35c', '#c3a5ff'];
 const EXAMPLES = ['sea monsters', 'grandma\u2019s kitchen', 'jazz', 'road trip', 'dinosaurs', 'baking bread', 'haunted house', 'Japan', 'detectives'];
 
 let game = null;        // the puzzle on screen
 let trace = null;       // cells under the finger
 let first_cell = null;  // first letter, when tapping instead of dragging
-let cursor = 0;         // keyboard position
+let cursor = null;      // keyboard position
+let hint = null;        // { word, step }: step 1 shades a quarter, step 2 circles a letter
 
 // ----- Small helpers -----
 
@@ -184,7 +186,7 @@ function drawBoard() {
   const { cols, rows, letters } = game;
   const board = $('board');
   board.setAttribute('viewBox', `0 0 ${cols} ${rows}`);
-  board.replaceChildren(makeSvg('g', { id: 'strokes' }), makeSvg('g', { id: 'letters', transform: 'scale(.01)' }), makeSvg('g', { id: 'marks' }));
+  board.replaceChildren(makeSvg('g', { id: 'shade' }), makeSvg('g', { id: 'strokes' }), makeSvg('g', { id: 'letters', transform: 'scale(.01)' }), makeSvg('g', { id: 'marks' }));
   [...letters].forEach((letter, cell) => {
     const text = makeSvg('text', { x: (cell % cols) * 100 + 50, y: Math.floor(cell / cols) * 100 + 52 });
     text.textContent = letter;
@@ -218,6 +220,7 @@ function drawStrokes(fresh_word) {
 function drawWords() {
   $('word_list').replaceChildren(...game.words.map(word => {
     const item = make('li', { textContent: word.text });
+    if (word === hint?.word) item.className = 'hinted';
     if (word.found) {
       item.style.background = word.found;
       item.style.color = inkOn(word.found);
@@ -229,6 +232,11 @@ function drawWords() {
 
 /** @private */
 function drawStatus() {
+  $('hint_button').textContent = hint?.step === 1 ? 'Show me' : 'Hint';
+  if (hint) {
+    $('play_status').textContent = hint.step === 1 ? `${hint.word.text}: starts ${quarterOf(hint.word.from).name}` : `${hint.word.text}: starts at the circle`;
+    return;
+  }
   const time = settings.show_timer ? `, ${clock(game.seconds)}` : '';
   // For a blended theme, open by saying what it was made from.
   $('play_status').textContent = game.note && game.seconds < 5 && !foundCount(game) ? game.note : `${foundCount(game)} of ${game.words.length}${time}`;
@@ -241,7 +249,8 @@ function mark(cells) {
   const word = game.words.find(item => !item.found && (item.letters === forward || item.letters === backward));
   if (word) {
     Object.assign(word, { found: settings.color, marked_from: cells[0], marked_to: cells.at(-1) });
-    $('marks').replaceChildren();
+    if (word === hint?.word) hint = null;
+    drawMarks();
     $('announce').textContent = `Found ${word.text}`;
     if (game.words.every(item => item.found)) game.finished_at = Date.now();
     if (!store.saveGame(game)) $('announce').textContent = 'This device is not allowing saves.';
@@ -289,8 +298,9 @@ function listenToBoard() {
     const { inside, x, y } = cellAt(event);
     if (!inside) return;
     board.setPointerCapture(event.pointerId);
-    cursor = y * game.cols + x;
-    trace = [cursor];
+    trace = [y * game.cols + x];
+    cursor = null;
+    drawMarks();
     drawStrokes();
   });
   board.addEventListener('pointermove', event => {
@@ -313,6 +323,7 @@ function listenToBoard() {
   board.addEventListener('keydown', event => {
     if (!game || game.finished_at) return;
     const { cols, rows } = game;
+    cursor ??= 0;
     const x = cursor % cols, y = Math.floor(cursor / cols);
     if (event.key === 'ArrowLeft') cursor = y * cols + Math.max(x - 1, 0);
     else if (event.key === 'ArrowRight') cursor = y * cols + Math.min(x + 1, cols - 1);
@@ -322,25 +333,48 @@ function listenToBoard() {
     else return;
     event.preventDefault();
     if (game.finished_at) return;
-    circle(cursor, 'cursor');
+    drawMarks();
     $('announce').textContent = game.letters[cursor];
   });
 }
 
-/** @private */
-function circle(cell, class_name) {
-  $('marks').replaceChildren(makeSvg('circle', { cx: cell % game.cols + .5, cy: Math.floor(cell / game.cols) + .5, r: .44, class: class_name }));
+/** @private The quarter of the grid a cell is in. Odd grids give the middle to the top and left. */
+function quarterOf(cell) {
+  const { cols, rows } = game;
+  const middle_x = Math.ceil(cols / 2), middle_y = Math.ceil(rows / 2);
+  const right = cell % cols >= middle_x, low = Math.floor(cell / cols) >= middle_y;
+  return {
+    name: `${low ? 'bottom' : 'top'} ${right ? 'right' : 'left'}`,
+    x: right ? middle_x : 0, y: low ? middle_y : 0,
+    width: right ? cols - middle_x : middle_x, height: low ? rows - middle_y : middle_y,
+  };
 }
 
-/** @private Circles the first letter of a word still hidden. */
+/** @private Draws the hint and the keyboard position. */
+function drawMarks() {
+  const circle = (cell, class_name) => makeSvg('circle', { cx: cell % game.cols + .5, cy: Math.floor(cell / game.cols) + .5, r: .44, class: class_name });
+  const { name, ...area } = hint ? quarterOf(hint.word.from) : {};
+  $('shade').replaceChildren(...hint ? [makeSvg('rect', { ...area, rx: .5 })] : []);
+  $('marks').replaceChildren(...hint?.step === 2 ? [circle(hint.word.from, 'hint')] : [], ...cursor !== null ? [circle(cursor, 'cursor')] : []);
+}
+
+/** @private First tap: which quarter a word starts in. Second tap: its first letter. */
 function giveHint() {
-  const left = game.words.filter(word => !word.found);
-  if (!left.length) return;
-  const word = left[Math.floor(Math.random() * left.length)];
-  game.hints++;
-  store.saveGame(game);
-  circle(word.from, 'hint');
-  $('announce').textContent = `${word.text} starts at row ${Math.floor(word.from / game.cols) + 1}, column ${word.from % game.cols + 1}`;
+  if (hint) {
+    hint.step = 2;
+  } else {
+    const left = game.words.filter(word => !word.found);
+    if (!left.length) return;
+    hint = { word: left[Math.floor(Math.random() * left.length)], step: 1 };
+    game.hints++;
+    store.saveGame(game);
+  }
+  drawMarks();
+  drawWords();
+  drawStatus();
+  const { word, step } = hint;
+  $('announce').textContent = step === 1 ? `${word.text} starts in the ${quarterOf(word.from).name}`
+    : `${word.text} starts at row ${Math.floor(word.from / game.cols) + 1}, column ${word.from % game.cols + 1}`;
 }
 
 /** @private */
@@ -417,9 +451,9 @@ async function downloadAll() {
         button.textContent = `Downloading, ${Math.round(++done / (SHARDS + 1) * 100)}%`;
       }
     }));
-    const kept = await (await caches.open('word_data_1')).keys();
+    const kept = await (await caches.open(DATA)).keys();
     if (kept.length < SHARDS + 1) throw new Error('not all files were kept');
-    settings.all_downloaded = true;
+    settings.downloaded_data = DATA;
     store.saveSettings();
     button.textContent = 'All themes downloaded';
   } catch {
@@ -436,8 +470,7 @@ function showScreen() {
   document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close());
   if (game && !game.finished_at && store.games.some(saved => saved.id === game.id)) store.saveGame(game);
   game = store.games.find(saved => saved.id === id) ?? null;
-  trace = first_cell = null;
-  cursor = 0;
+  trace = first_cell = cursor = hint = null;
   $('home').hidden = Boolean(game);
   $('play').hidden = !game;
   scrollTo(0, 0);
@@ -495,5 +528,5 @@ listenToBoard();
 drawPens();
 showScreen();
 addEventListener('hashchange', showScreen);
-if (settings.all_downloaded) Object.assign($('download_button'), { textContent: 'All themes downloaded', disabled: true });
+if (settings.downloaded_data === DATA) Object.assign($('download_button'), { textContent: 'All themes downloaded', disabled: true });
 navigator.serviceWorker?.register('sw.js');

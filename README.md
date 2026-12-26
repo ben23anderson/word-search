@@ -2,9 +2,10 @@
 
 Type any theme and get a word search about it. Built for iPhone, played in the browser, with no account and no server.
 
-- **Any theme.** 207,001 themes and 12.4 million word-to-theme tags. Unknown phrases are blended from the parts it knows, and small typos are fixed. A comma-separated list ("Maya, Theo, Grandma") becomes its own puzzle.
+- **Any theme.** 208,000 themes and 11.9 million word-to-theme tags. Unknown phrases are blended from the parts it knows, and small typos are fixed. A comma-separated list ("Maya, Theo, Grandma") becomes its own puzzle.
 - **Categories.** Hand-picked lists in `js/categories.js`. Add a line there to add one.
 - **Your highlighter.** Six pens plus any custom color. Switch mid-puzzle; each word keeps the color that found it.
+- **Two-step hints.** The first tap shades the quarter where a word starts; the second circles its first letter.
 - **Four difficulties**, and a direction picker to override which ways words run.
 - **Saves on the device.** Unfinished puzzles stay until deleted, along with the last 60 finished ones.
 

@@ -15,10 +15,11 @@ tools/README.md shows how to make them. --sample is a dry run: it prints the
 words for those themes and writes nothing.
 """
 import json, os, re, shutil, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from multiprocessing import Pool
 import numpy as np
 from wordfreq import zipf_frequency
+from reviewed_words import REMOVED, SAFE
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 SAMPLE = sys.argv[4].split(',') if len(sys.argv) > 4 else None
@@ -53,18 +54,25 @@ rape raped corpse murder murderer decapitate behead dildo libido horny copulatio
 fart farting bloody bugger wanker tosser twat prick dickhead bollocks bitch bitchy breast breasts boob boobs
 nipple buttocks sexual sexy sexuality sex sexual_intercourse nude naked nudity shit cunnilingus transvestite pansy'''.split())
 
+kinds, links = defaultdict(Counter), Counter()  # parts of speech (n, v, a, r) and how connected each term is
+people = set()  # first and last names, which drift into unrelated themes ("Candice" in candy)
 w2t, t2w, forms = defaultdict(dict), defaultdict(dict), {}
 real_phrases = set()  # phrases WordNet or Wikipedia recognizes; crowd-typed ones like "wear sweater" are not
 for line in open(f'{SRC}/en.tsv', encoding='utf8'):
     rel, a, b, _ = line.split('\t')
     for node in (a, b):
+        parts = node.split('/')
         if '/wn/' in node or '/wp/' in node:
-            real_phrases.add(node.split('/')[3])
+            real_phrases.add(parts[3])
+        kinds[parts[3]][parts[4] if len(parts) > 4 else 'plain'] += 1
+        if rel[3:] not in ('FormOf', 'DerivedFrom', 'EtymologicallyRelatedTo'):
+            links[parts[3]] += 1
     rel, a, b = rel[3:], a.split('/')[3], b.split('/')[3]
     if rel == 'HasContext' and b in ('vulgar', 'offensive', 'ethnic_slur', 'ethnic_slurs', 'slur', 'pornography', 'bdsm', 'sexuality', 'derogatory'):
-        # Common words often carry one crude sense; block those only when the crude sense is the label's point.
-        if b in ('ethnic_slur', 'ethnic_slurs', 'slur', 'pornography', 'bdsm') or zipf_frequency(a.replace('_', ' '), 'en') < 3.6:
+        if zipf_frequency(a.replace('_', ' '), 'en') < 3.6 and a not in SAFE:
             blocked.add(a)
+    if b in ('given_name', 'male_given_name', 'female_given_name', 'surname') and rel in ('RelatedTo', 'IsA', 'HasContext', 'Synonym'):
+        people.add(a)
     if rel == 'FormOf':
         forms[a] = b
     ia, ib = index.get(a), index.get(b)
@@ -96,8 +104,17 @@ for i, t in enumerate(terms):
     base = forms.get(t)
     if base in index and zipf_frequency(base, 'en') >= z - .3:
         continue
-    if len(parts) == 2 and t not in real_phrases:
+    if t in REMOVED:
         continue
+    kind = kinds[t]
+    if len(parts) == 2:
+        # Well-connected phrases are ones people say; "boat bug" has 6 links, "polar bear" 29.
+        if t not in real_phrases or links[t] < 12 or not kind['plain'] or kind['v'] > kind['n']:
+            continue
+    elif t not in real_phrases:
+        # Words WordNet lists only as adverbs or fillers, scraps, and abbreviations.
+        if len(t) < 4 or links[t] < 5 or kind['r'] or not kind['n'] + kind['a']:
+            continue
     if not re.search('[aeiouy]', t):  # abbreviations such as "mlb"
         continue
     freq[i] = z if len(parts) == 1 else z - 1.2
@@ -106,6 +123,7 @@ puzzle_ids = np.array(puzzle_ids)
 column = {int(i): c for c, i in enumerate(puzzle_ids)}
 puzzle_vectors = np.array(vectors[puzzle_ids])
 ease = np.array([min(freq[int(i)], 4.4) for i in puzzle_ids], np.float32) * .06
+is_person = np.array([terms[i] in people and not kinds[terms[i]]['v'] and freq[int(i)] < 5 for i in puzzle_ids])
 puzzle_words = [terms[i] for i in puzzle_ids]
 
 # ----- Rank words for a block of themes -----
@@ -118,7 +136,7 @@ def pick(theme, scores):
     count = min(260, len(scores) - 1)
     best = np.argpartition(-scores, count)[:count]
     for c in best[np.argsort(-scores[best])]:
-        if scores[c] < .44 or len(chosen) == WORDS_PER_THEME:
+        if scores[c] < .48 or len(chosen) == WORDS_PER_THEME:
             break
         word = puzzle_words[c]
         stems = {stem(p) for p in word.split('_')}
@@ -133,6 +151,8 @@ def rank(block):
     scores = np.array(vectors[block]) @ puzzle_vectors.T + ease
     out = []
     for row, i in zip(scores, block):
+        if terms[i] not in people:
+            row[is_person] -= .12
         for links in (w2t.get(i, {}), t2w.get(i, {})):
             for word, bonus in links.items():
                 if word in column:
@@ -151,6 +171,8 @@ def code(n):
     return DIGITS[n >> 12] + DIGITS[n >> 6 & 63] + DIGITS[n & 63]
 
 if __name__ == '__main__':
+    if '--words' in sys.argv:
+        sys.exit(print('\n'.join(puzzle_words)))
     print(f'{len(puzzle_ids):,} puzzle words, {len(theme_ids):,} candidate themes, {len(blocked):,} blocked')
     if SAMPLE:
         for theme, words in rank([index[s] for s in SAMPLE if s in index]):

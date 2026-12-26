@@ -3,7 +3,7 @@
 //   Word data: kept once fetched. The files refer to each other, so after
 //   rebuilding data/, change the number in DATA here and in js/app.js.
 const APP = 'word_app';
-const DATA = 'word_data_1';
+const DATA = 'word_data_2';
 const APP_FILES = ['./', 'css/style.css', 'js/app.js', 'js/grid.js', 'js/themes.js', 'js/categories.js', 'js/store.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
     const cache = await caches.open(is_data ? DATA : APP);
     const saved = await cache.match(event.request, { ignoreSearch: true });
     if (saved && is_data) return saved;
-    const fresh = fetch(event.request, is_data ? {} : { cache: 'no-cache' }).then(async response => {
+    const fresh = fetch(event.request, { cache: 'no-cache' }).then(async response => {
       if (response.ok) await cache.put(event.request, response.clone()).catch(() => {});
       return response;
     });

@@ -2,7 +2,7 @@
 // Add a line and it appears in the app; nothing else needs to change.
 const LISTS = {
   'Animals & nature': `
-Dogs: beagle, poodle, corgi, collie, boxer, husky, terrier, bulldog, dachshund, dalmatian, spaniel, retriever, pug, greyhound, chihuahua, leash, puppy, fetch, kennel, whiskers, bark, treat, paws, collar, akita, mastiff, labrador, shepherd, wag, bone
+Dogs: beagle, poodle, corgi, collie, boxer, husky, terrier, bulldog, dachshund, dalmatian, spaniel, retriever, pug, greyhound, chihuahua, leash, puppy, fetch, kennel, biscuit, bark, treat, paws, collar, akita, mastiff, labrador, shepherd, wag, bone
 Cats: tabby, siamese, persian, calico, kitten, whiskers, purr, meow, claws, catnip, bengal, sphynx, tomcat, pounce, yarn, litter, paws, tail, nap, tuxedo, ragdoll, manx, feline, mouser, hiss, scratch, groom, burmese
 Ocean life: dolphin, octopus, jellyfish, seahorse, starfish, coral, lobster, whale, shark, squid, turtle, clam, oyster, urchin, anemone, stingray, barracuda, plankton, manatee, walrus, narwhal, marlin, shrimp, crab, kelp, tuna, orca, eel, mussel, reef
 Birds: robin, eagle, sparrow, cardinal, falcon, heron, pelican, penguin, parrot, flamingo, hummingbird, woodpecker, owl, raven, magpie, finch, swan, goose, osprey, toucan, puffin, ostrich, warbler, bluebird, canary, stork, hawk, peacock, kingfisher, quail
