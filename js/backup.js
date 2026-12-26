@@ -97,13 +97,31 @@ function watchAccount(cloud) {
 /** Loads Firebase ahead of the tap, because Safari only allows a sign-in window straight after one. */
 export const prepareSignIn = () => connect().then(watchAccount);
 
-/** Signs in with Google. Must run directly from a tap. */
-export async function signIn() {
+let waiting = null;  // a sign-in held back until the game being played together ends
+
+/** Completes a sign-in that was held back. */
+export async function finishSignIn() {
+  if (!waiting) return;
+  const credential = waiting;
+  waiting = null;
+  const { firebase, auth } = await connect();
+  await firebase.signInWithCredential(auth, credential).catch(report);
+}
+
+/**
+ * Signs in with Google. Must run directly from a tap.
+ * Switching to an account that already exists would give up this player's seat,
+ * so with keep_seat it waits for finishSignIn. Returns true if it is waiting.
+ */
+export async function signIn(keep_seat) {
   const cloud = await connect();
   const { firebase, auth } = cloud;
   const google = new firebase.GoogleAuthProvider();
   watchAccount(cloud);
-  if (!auth.currentUser) return firebase.signInWithPopup(auth, google);
+  if (!auth.currentUser) {
+    await firebase.signInWithPopup(auth, google);
+    return false;
+  }
   try {
     // Upgrades the anonymous account, so games being played together keep their seat.
     await firebase.linkWithPopup(auth.currentUser, google);
@@ -115,8 +133,11 @@ export async function signIn() {
     changed();
   } catch (error) {
     if (error.code !== 'auth/credential-already-in-use') throw error;
-    await firebase.signInWithCredential(auth, firebase.GoogleAuthProvider.credentialFromError(error));
+    waiting = firebase.GoogleAuthProvider.credentialFromError(error);
+    if (keep_seat) return true;
+    await finishSignIn();
   }
+  return false;
 }
 
 export async function leaveAccount() {

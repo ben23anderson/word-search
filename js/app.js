@@ -6,7 +6,7 @@ import { dailyTheme, makeDaily, streak, today } from './daily.js';
 import { checkPuzzle, packPuzzle, unpackPuzzle } from './share.js';
 import { cloud_ready } from './cloud.js';
 import { SEATS, claimWord, createRoom, joinRoom, latestRoom, linkNextRoom, startRace, watchRoom } from './together.js';
-import { leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
+import { finishSignIn, leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
 import { playFinished, playFound, playSwipe, wakeSound } from './sound.js';
 import * as store from './store.js';
 
@@ -467,6 +467,7 @@ function mark(cells) {
 /** @private Records the finish: daily streak and best time. */
 function finishGame() {
   game.finished_at = Date.now();
+  finishSignIn();
   $('hint_button').disabled = true;
   if (game.id === `daily-${today()}`) settings.daily_done = [...new Set([...settings.daily_done, today()])];
 
@@ -835,19 +836,28 @@ async function join() {
 // ----- Backup -----
 
 /** @private */
+const inGroupGame = () => Boolean(game?.room && !game.finished_at);
+
+/** @private */
 function drawBackup() {
   const account = settings.signed_in;
   $('backup_section').hidden = !cloud_ready;
   $('backup_note').textContent = account ? `Backed up to ${account}. Sign in on another phone to pick up where you left off.`
     : 'Sign in to keep your puzzles, streak and best times safe, and to open them on another phone.';
   $('backup_button').textContent = account ? 'Sign out' : 'Sign in with Google';
+  // Signing out would give up the player's seat.
+  $('backup_button').hidden = Boolean(account && inGroupGame());
 }
 
 /** @private */
 async function toggleBackup() {
   try {
     if (settings.signed_in) await leaveAccount();
-    else await signIn();
+    else if (await signIn(inGroupGame())) {
+      $('backup_note').textContent = 'You\u2019re signed in. Your backup starts when this puzzle ends.';
+      $('backup_button').hidden = true;
+      return;
+    }
     drawBackup();
   } catch (error) {
     if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)) return;
@@ -971,6 +981,7 @@ function showScreen() {
   drawPens();
   $('theme_message').textContent = packed ? 'That puzzle link is incomplete. Ask for it again.' : '';
   if (!game) {
+    finishSignIn();
     drawHome();
     drawGroup();
     if (room_id && cloud_ready) $('join_sheet').showModal();
@@ -992,6 +1003,7 @@ function showScreen() {
   drawBoard();
   drawWords();
   drawStatus();
+  if (!inGroupGame()) finishSignIn();
   if (game.room) {
     drawRoomSheet();
     watchGame();
@@ -1046,7 +1058,11 @@ $('match_directions').onchange = event => {
   store.saveSettings();
   drawSettings();
 };
-$('show_timer').onchange = event => { settings.show_timer = event.target.checked; store.saveSettings(); };
+$('show_timer').onchange = event => {
+  settings.show_timer = event.target.checked;
+  store.saveSettings();
+  if (game) drawStatus();
+};
 $('sounds').onchange = event => { settings.sounds = event.target.checked; store.saveSettings(); wakeSound(); };
 $('download_button').onclick = downloadAll;
 $('delete_button').onclick = () => {
@@ -1056,18 +1072,22 @@ $('delete_button').onclick = () => {
   drawSettings();
 };
 
-document.querySelector('[data-open]').onclick = () => {
+document.querySelectorAll('[data-open]').forEach(button => { button.onclick = openSettings; });
+
+/** @private On the puzzle page, only what matters while playing. */
+function openSettings() {
+  $('settings_sheet').classList.toggle('in_play', Boolean(game));
   drawSettings();
   drawBackup();
   $('settings_sheet').showModal();
   if (cloud_ready && !settings.signed_in) prepareSignIn().catch(() => {});
-};
+}
 document.querySelector('[data-close]').onclick = () => $('settings_sheet').close();
 $('settings_sheet').onclick = event => { if (event.target === $('settings_sheet') && event.offsetY < 0) $('settings_sheet').close(); };
 
 setInterval(() => {
   if (!game || game.finished_at || document.hidden) return;
-  if (!game.room) game.seconds++;
+  if (!game.room) game.seconds += $('settings_sheet').open ? 0 : 1;  // changing settings is not playing
   else if (game.room.mode === 'race' && game.room.started_at) game.seconds = Math.max(0, Math.round((Date.now() - game.room.started_at) / 1000));
   drawStatus();
 }, 1000);

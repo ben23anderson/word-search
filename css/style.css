@@ -166,6 +166,7 @@ dialog[open] { animation: rise .25s ease-out; }
 dialog header { display: flex; justify-content: space-between; align-items: center; }
 dialog h2 { font-size: 1.4rem; }
 dialog h3 { margin: 26px 0 8px; font-size: 1.05rem; }
+.in_play .home_only { display: none; }
 .note { font-size: .92rem; color: var(--soft); margin-bottom: 12px; }
 .credit { margin: 28px 0 0; font-size: .82rem; }
 .credit a { color: inherit; }
