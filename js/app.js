@@ -1074,7 +1074,7 @@ $('show_timer').onchange = event => {
 $('sounds').onchange = event => { settings.sounds = event.target.checked; store.saveSettings(); wakeSound(); };
 $('download_button').onclick = downloadAll;
 $('delete_button').onclick = () => {
-  if (!confirm('Delete every saved puzzle on this device? This can\u2019t be undone.')) return;
+  if (!confirm(`Delete every saved puzzle ${settings.signed_in ? 'from your account, on all your phones' : 'on this device'}? This can\u2019t be undone.`)) return;
   store.deleteAllGames();
   drawHome();
   drawSettings();

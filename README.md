@@ -30,6 +30,8 @@ On an iPhone, open the site in Safari, then Share > Add to Home Screen.
 `campaign/` is a trial version with levels and accounts, at its own address. It shares the puzzle code in
 `js/`, but keeps its own saves and its own Firestore collections, so it can't affect the main app.
 
+- **Without an account** only the current puzzle is kept. The campaign, streaks, best times, finished puzzles
+  and sharing need a Google account. Progress is saved to the account, with a copy on the phone for playing offline.
 - **Levels** are listed in `campaign/js/levels.js`: a section, then its themes and difficulties in order.
 - **Sharing** needs a Google account, which may share 5 puzzles a day. Friends join as guests, and only the
   account that shared can pick the next puzzle. `firestore.rules` enforces all of this.

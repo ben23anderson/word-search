@@ -1,6 +1,7 @@
 // Saves settings and puzzles on this device with localStorage. Kept apart from
 // the main app's saves, so this preview can't affect them.
 const FINISHED_KEPT = 60;
+const ASIDE = 'word_search_campaign_aside';
 
 /** @private */
 function read(key, fallback) {
@@ -64,12 +65,16 @@ export function saveProgress() {
 // ----- Puzzles, newest first -----
 export let games = read('word_search_campaign_games', []);
 
+/** @private Another tab may have signed in, so this looks at what is stored too. */
+const isMember = () => Boolean(settings.signed_in || read('word_search_campaign_settings', {}).signed_in);
+
 let stored = true;  // false when the phone refuses to store anything
 
 /** @private Stores the list, newest first, keeping every unfinished puzzle and the latest finished ones. */
 function keepGames(list) {
   let finished = 0;
   games = list.sort((a, b) => b.updated_at - a.updated_at).filter(game => !game.finished_at || ++finished <= FINISHED_KEPT);
+  if (!isMember()) games = games.slice(0, 1);  // without an account, only the current puzzle is kept
   stored = write('word_search_campaign_games', games);
   return stored;
 }
@@ -90,6 +95,40 @@ function combine(mine, theirs) {
   Object.assign(mine, newer, { words, seconds: Math.max(mine.seconds, theirs.seconds) }, finished_at && { finished_at });
   if (combined) mine.updated_at = Date.now();
   return mine_newer || combined;
+}
+
+/** Picks up settings changed in another tab. */
+export const refreshSettings = () => Object.assign(settings, read('word_search_campaign_settings', {}));
+
+/**
+ * After signing out: keeps the current puzzle and sets everything else aside.
+ * Nothing is deleted. It returns when the same person signs in, or for progress
+ * made without an account (owner ''), when anyone does.
+ */
+export function becomeGuest(owner) {
+  refreshGames();
+  const current = games.find(game => !game.finished_at && !game.level);
+  const { best_times, daily_done, levels_done } = settings;
+  const others = games.filter(game => game !== current);
+  if (others.length || daily_done.length || Object.keys({ ...best_times, ...levels_done }).length) {
+    const aside = { owner, games: others, progress: { best_times, daily_done, levels_done } };
+    if (!write(ASIDE, [...read(ASIDE, []), aside])) return;  // no room to set it aside, so leave it where it is
+  }
+  Object.assign(settings, { signed_in: '', best_times: {}, daily_done: [], levels_done: {} });
+  saveSettings();
+  keepGames(current ? [current] : []);
+}
+
+/** After signing in: brings back what was set aside for this person. */
+export function becomeMember(email) {
+  settings.signed_in = email;
+  saveSettings();
+  const all = read(ASIDE, []), isTheirs = aside => !aside.owner || aside.owner === email;
+  for (const { games: puzzles, progress } of all.filter(isTheirs)) {
+    receiveGames(puzzles);
+    receiveProgress(progress);
+  }
+  write(ASIDE, all.filter(aside => !isTheirs(aside)));
 }
 
 /** Picks up what other tabs have saved. Without this, the last tab to save would erase their progress. */
@@ -157,3 +196,6 @@ export function receiveProgress({ best_times = {}, daily_done = [], levels_done 
   saveSettings();
   return days.length > daily_done.length || Object.keys(levels).length > Object.keys(levels_done).length || Object.keys(best).some(level => best[level] !== best_times[level]);
 }
+
+// Progress made here before accounts were needed.
+if (!isMember() && (games.length > 1 || games[0]?.level || settings.daily_done.length || Object.keys({ ...settings.best_times, ...settings.levels_done }).length)) becomeGuest('');

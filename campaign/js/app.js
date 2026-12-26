@@ -6,7 +6,7 @@ import { dailyTheme, makeDaily, streak, today } from '../../js/daily.js';
 import { checkPuzzle, unpackPuzzle } from '../../js/share.js';
 import { cloud_ready } from '../../js/cloud.js';
 import { SEATS, allowance, claimWord, createShare, joinRoom, startRace, watchRoom } from './together.js';
-import { finishSignIn, leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
+import { finishSignIn, refused, leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
 import { playFinished, playFound, playSwipe, wakeSound } from '../../js/sound.js';
 import { levels, makeLevel, sections } from './levels.js';
 import * as store from './store.js';
@@ -23,7 +23,7 @@ let first_cell = null;  // first letter, when tapping instead of dragging
 let cursor = null;      // keyboard position
 let turn = null;        // in a race, the player who buzzed in: 0 or 1
 let stop_watching = null;  // ends live updates for a game played together
-let pending_share = null;  // what to share once signed in
+let after_sign_in = null;  // what to carry on with once signed in
 let group = null;       // the finished room whose players go on together
 let moving = false;     // already on the way to the group's next puzzle
 let invite = false;     // show the invite once a new game opens
@@ -218,6 +218,7 @@ function drawHome() {
   const next = nextLevel()?.number;  // shown at the top instead
   const open_games = store.games.filter(saved => !saved.finished_at && saved.id !== `daily-${day}` && (!saved.level || saved.level !== next || saved.room));
   $('continue_section').hidden = !open_games.length;
+  $('guest_note').hidden = Boolean(settings.signed_in);
   $('continue_list').replaceChildren(...open_games.map(saved => {
     const bar = make('i');
     bar.style.width = `${foundCount(saved) / saved.words.length * 100}%`;
@@ -296,10 +297,12 @@ async function start(text, last_room = null) {
     return shareGame({ title: text, difficulty: settings.difficulty, ...puzzle }, mode, last_room);
   }
 
+  const new_id = Date.now().toString(36);
+  if (!mayReplace(new_id)) return '';
   const typed_name = text.toLowerCase().trim();
   const blended = found.matched.length > 1 || (found.matched[0] && !typed_name.startsWith(found.matched[0].toLowerCase().slice(0, 4)));
   location.hash = `puzzle/${addGame({
-    id: Date.now().toString(36),
+    id: new_id,
     title: text,
     note: blended ? `Words about ${found.matched.join(' + ')}` : '',
     difficulty: settings.difficulty,
@@ -316,8 +319,7 @@ async function start(text, last_room = null) {
  */
 async function shareGame(puzzle, mode, last_room = null, replaces = null) {
   if (!settings.signed_in) {
-    pending_share = () => shareGame(puzzle, mode, last_room, replaces);
-    openShareSheet();
+    askToSignIn('share', () => shareGame(puzzle, mode, last_room, replaces));
     return '';
   }
   moving = true;  // everyone else follows this phone
@@ -352,32 +354,56 @@ function showLimit(limit) {
   if (!$('share_sheet').open) $('share_sheet').showModal();
 }
 
-/** @private Offers to sign in, then carries on with the share. */
-async function openShareSheet() {
+// Why an account is needed, wherever it is asked for.
+const SIGN_IN = {
+  share: ['Sign in to share', 'Sharing needs a free account, which can share 5 puzzles a day. The friends you invite don\u2019t need one.'],
+  campaign: ['Sign in to play the campaign', 'A free account keeps your place, on this phone and any other.'],
+  save: ['Sign in to save your puzzles', 'A free account keeps every puzzle, your streak and your best times. Without one, only your current puzzle is kept.'],
+};
+
+/** @private Offers to sign in, then carries on with what the player was doing. */
+async function askToSignIn(reason, then = () => {}) {
+  const [title, note] = SIGN_IN[reason];
+  after_sign_in = then;
   $('share_sheet').classList.remove('limit');
-  $('share_title').textContent = 'Sign in to share';
-  $('share_note').textContent = 'Sharing needs a free account, which can share 5 puzzles a day. The friends you invite don\u2019t need one.';
+  $('share_sheet').classList.toggle('no_name', reason !== 'share');
+  $('share_title').textContent = title;
+  $('share_note').textContent = note;
   $('share_cancel').textContent = 'Not now';
   $('share_message').textContent = '';
-  $('share_sheet').showModal();
+  if (!$('share_sheet').open) $('share_sheet').showModal();
   // Loads the sign-in ahead of the tap. The main app may already be signed in.
   await prepareSignIn().catch(() => {});
-  if (settings.signed_in && $('share_sheet').open) continueShare();
+  if (settings.signed_in && $('share_sheet').open) carryOn();
 }
 
 /** @private */
-async function continueShare() {
-  $('share_message').textContent = 'Getting your puzzle ready\u2026';
-  const problem = await pending_share?.();
+async function carryOn() {
+  $('share_message').textContent = 'One moment\u2026';
+  const problem = await after_sign_in?.();
   if (problem) $('share_message').textContent = problem;
   else if ($('share_sheet').open && !$('share_sheet').classList.contains('limit')) $('share_sheet').close();
 }
 
+/**
+ * @private
+ * Without an account a new puzzle takes the place of the current one, so ask
+ * before losing any progress.
+ */
+function mayReplace(id) {
+  const [current] = store.games;
+  if (settings.signed_in || !current || current.id === id || current.finished_at || !foundCount(current)) return true;
+  return confirm(`Start a new puzzle? It replaces ${current.title}, where you\u2019ve found ${foundCount(current)} of ${current.words.length}. Sign in to keep both.`);
+}
+
+/** @private Opens a puzzle in place of the link that asked for it. If the player would rather not, goes back to theirs. */
+const openInstead = new_game => location.replace(`#puzzle/${mayReplace(new_game.id) ? addGame(new_game) : store.games[0].id}`);
+
 /** @private */
-async function signInToShare() {
+async function signInFromSheet() {
   try {
     await signIn();
-    if (settings.signed_in) continueShare();
+    if (settings.signed_in) carryOn();
   } catch (error) {
     if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)) return;
     console.warn('Sign-in:', error.code ?? error.message);
@@ -388,6 +414,7 @@ async function signInToShare() {
 
 /** @private Opens a level: carries on with it, or makes it. */
 async function startLevel(number, last_room = null) {
+  if (!settings.signed_in) return askToSignIn('campaign');
   const level = makeLevel(number);
   if (last_room) return shareGame(level, last_room.mode, last_room);
   const open_game = store.games.find(saved => saved.level === number && !saved.finished_at);
@@ -417,10 +444,10 @@ function drawCampaign() {
   const next = nextLevel(), section = next?.section ?? sections.at(-1);
   const started = next && store.games.find(saved => saved.level === next.number && !saved.finished_at);
   $('campaign_title').textContent = next ? next.section.name : 'You made it to the stars';
-  $('campaign_text').textContent = next ? `Level ${next.number}: ${next.theme}${started ? `, ${foundCount(started)} of ${started.words.length} found` : ''}` : `All ${levels.length} levels finished. Play any of them again.`;
+  $('campaign_text').textContent = !settings.signed_in ? `${levels.length} levels, from easy to expert. Sign in to play and keep your place.` : next ? `Level ${next.number}: ${next.theme}${started ? `, ${foundCount(started)} of ${started.words.length} found` : ''}` : `All ${levels.length} levels finished. Play any of them again.`;
   $('campaign_levels').replaceChildren(...levelRow(section));
   $('campaign_button').hidden = !next;
-  $('campaign_button').textContent = `${started ? 'Continue' : 'Play'} level ${next?.number}`;
+  $('campaign_button').textContent = settings.signed_in ? `${started ? 'Continue' : 'Play'} level ${next?.number}` : 'Sign in to start';
 }
 
 /** @private */
@@ -436,6 +463,7 @@ function drawMap() {
 
 /** @private Takes a seat in a game and opens it. Returns a message if it can't. */
 async function enterRoom(id) {
+  if (!mayReplace(`room-${id}`)) return '';
   const { problem, room, seat, is_host } = await joinRoom(id, settings.player_name, PENS.indexOf(settings.color));
   if (problem === 'full') return 'This game already has six players.';
   const puzzle = room && checkPuzzle(room);
@@ -592,6 +620,8 @@ function finishGame() {
   game.finished_at = Date.now();
   finishSignIn();
   $('hint_button').disabled = true;
+  if (!settings.signed_in) return;  // streaks, best times and levels need an account
+
   // In a shared level, only the host is on that level.
   if (game.level) settings.levels_done = { ...settings.levels_done, [game.level]: Math.min(game.seconds, settings.levels_done[game.level] ?? Infinity) };
   if (game.id === `daily-${today()}`) settings.daily_done = [...new Set([...settings.daily_done, today()])];
@@ -758,6 +788,7 @@ function showFinished() {
   } else if (settings.show_timer && settings.best_times[game.difficulty] !== undefined) {
     best = `Your best ${level} time is ${clock(settings.best_times[game.difficulty])}.`;
   }
+  if (!settings.signed_in && !game.room) best = 'Sign in to keep your streak, best times and finished puzzles.';
   const days = streak(settings.daily_done, today());
   if (game.id === `daily-${today()}` && days > 1) best = `${days} daily puzzles in a row. ${best}`;
   setPenColor(color);
@@ -1008,7 +1039,8 @@ function drawBackup() {
   const account = settings.signed_in;
   $('backup_section').hidden = !cloud_ready;
   $('backup_note').textContent = account ? `Backed up to ${account}. Sign in on another phone to pick up where you left off.`
-    : 'Sign in to share puzzles, and to keep your progress safe and on every phone.';
+    : 'Sign in to save your progress, play the campaign and share puzzles. Without an account, only your current puzzle is kept.';
+  if (account && refused) $('backup_note').textContent = `Signed in as ${account}, but your account isn\u2019t accepting saves right now. Your progress is safe on this phone. Reopen the app later to try again.`;
   $('backup_button').textContent = account ? 'Sign out' : 'Sign in with Google';
   // Signing out would give up the player's seat.
   $('backup_button').hidden = Boolean(account && inGroupGame());
@@ -1018,7 +1050,11 @@ function drawBackup() {
 /** @private */
 async function toggleBackup() {
   try {
-    if (settings.signed_in) await leaveAccount();
+    if (settings.signed_in) {
+      const on_level = Boolean(game?.level);
+      await leaveAccount();
+      if (on_level) location.hash = '';  // the campaign needs an account
+    }
     else if (await signIn(inGroupGame())) {
       $('backup_note').textContent = 'You\u2019re signed in. Your backup starts when this puzzle ends.';
       $('backup_button').hidden = true;
@@ -1070,7 +1106,8 @@ function drawSettings() {
     : `These are the ${DIFFICULTIES[settings.difficulty].label} directions. Tap an arrow to choose your own.`;
 
   const open_count = store.games.filter(saved => !saved.finished_at).length;
-  $('saves_note').textContent = `${open_count} in progress and ${store.games.length - open_count} finished, saved on this device. Add the app to your Home Screen to keep them safer: Safari can clear a website\u2019s saves after a week without a visit.`;
+  $('saves_note').textContent = settings.signed_in ? `${open_count} in progress and ${store.games.length - open_count} finished, saved to your account.`
+    : 'Only your current puzzle is kept on this phone. Sign in to save them all.';
   $('delete_button').disabled = !store.games.length;
 }
 
@@ -1119,7 +1156,7 @@ async function downloadAll() {
 /** @private */
 function showScreen() {
   // Links that make a puzzle first: swap in its own address, so Back still goes home.
-  if (location.hash === '#daily') return location.replace(`#puzzle/${addGame({ id: `daily-${today()}`, ...makeDaily(today()) })}`);
+  if (location.hash === '#daily') return openInstead({ id: `daily-${today()}`, ...makeDaily(today()) });
   const packed = location.hash.match(/^#shared\/(.+)/)?.[1], shared = packed && unpackPuzzle(packed);
   if (shared) {
     // Your own puzzle, or one opened before: carry on with the copy that has the most found.
@@ -1129,13 +1166,16 @@ function showScreen() {
     if (known) return location.replace(`#puzzle/${known.id}`);
     let code = 0;
     for (const letter of packed) code = (Math.imul(code, 31) + letter.charCodeAt(0)) >>> 0;
-    return location.replace(`#puzzle/${addGame({ id: `shared-${code.toString(36)}`, ...shared })}`);
+    return openInstead({ id: `shared-${code.toString(36)}`, ...shared });
   }
 
   store.refreshGames();
   const room_id = linkedRoom(location.hash), id = location.hash.match(/^#puzzle\/(.+)/)?.[1];
   const day = id?.match(/^daily-(\d{4}-\d\d-\d\d)$/)?.[1];
-  if (day && day <= today()) addGame({ id, ...makeDaily(day) });
+  if (day && day <= today() && !store.games.some(saved => saved.id === id)) {
+    if (!mayReplace(id)) return location.replace(`#puzzle/${store.games[0].id}`);
+    addGame({ id, ...makeDaily(day) });
+  }
   // A link to a game in progress here opens it. A finished one may have moved on, so ask the database.
   const saved_room = room_id && store.games.find(saved => saved.id === `room-${room_id}`);
   if (!id && saved_room && !saved_room.finished_at) return location.replace(`#puzzle/${saved_room.id}`);
@@ -1162,6 +1202,7 @@ function showScreen() {
     drawMap();
     drawGroup();
     if (room_id && cloud_ready) $('join_sheet').showModal();
+    else if (id?.startsWith('level-') && !settings.signed_in) askToSignIn('campaign', () => showScreen());
     else if (id) $('theme_message').textContent = 'That puzzle isn\u2019t saved on this phone. To send a puzzle, open it and use its share button.';
     else if (group) watchGroup();
     else if (location.hash.startsWith('#together')) $('theme_message').textContent = 'That invite can\u2019t be opened. Ask for the link again.';
@@ -1195,9 +1236,10 @@ $('theme_input').onscroll = event => { $('theme_marker').scrollLeft = event.targ
 $('theme_form').onsubmit = event => { event.preventDefault(); document.activeElement.blur(); startTyped(); };
 $('hint_button').onclick = giveHint;
 $('invite_friends_button').onclick = startTyped;
-$('share_sign_in').onclick = signInToShare;
+$('share_sign_in').onclick = signInFromSheet;
 $('share_cancel').onclick = () => $('share_sheet').close();
-$('share_sheet').onclose = () => { pending_share = null; };
+$('share_sheet').onclose = () => { after_sign_in = null; };
+$('guest_sign_in').onclick = () => askToSignIn('save');
 $('campaign_button').onclick = () => startLevel(nextLevel().number);
 $('invite_button').onclick = event => sharePuzzle(event.currentTarget);
 $('begin_button').onclick = begin;
@@ -1247,7 +1289,7 @@ $('show_timer').onchange = event => {
 $('sounds').onchange = event => { settings.sounds = event.target.checked; store.saveSettings(); wakeSound(); };
 $('download_button').onclick = downloadAll;
 $('delete_button').onclick = () => {
-  if (!confirm('Delete every saved puzzle on this device? This can\u2019t be undone.')) return;
+  if (!confirm(settings.signed_in ? 'Delete every saved puzzle from your account, on all your phones? Finished levels stay finished. This can\u2019t be undone.' : 'Delete your current puzzle? This can\u2019t be undone.')) return;
   store.deleteAllGames();
   drawHome();
   drawSettings();
@@ -1299,7 +1341,8 @@ showScreen();
 addEventListener('hashchange', showScreen);
 addEventListener('storage', event => {
   // Another tab saved a puzzle.
-  if (event.key !== 'word_search_campaign_games') return;
+  if (event.key === 'word_search_campaign_settings') store.refreshSettings();
+  else if (event.key !== 'word_search_campaign_games') return;
   store.refreshGames();
   redraw();
 });

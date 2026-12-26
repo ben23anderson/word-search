@@ -22,6 +22,7 @@
 #share_count, #plan_note { margin-top: 10px; }
 #share_title { margin-bottom: 8px; }
 #share_cancel { margin-top: 10px; }
-.limit .name_field, .limit #share_sign_in, .limit #share_message { display: none; }
+#guest_sign_in { text-decoration: underline; text-underline-offset: 3px; }
+.no_name .name_field, .limit .name_field, .limit #share_sign_in, .limit #share_message { display: none; }
 #share_message { min-height: 1.4em; margin: 10px 0; color: var(--soft); font-size: .95rem; }
 @media (prefers-reduced-motion: reduce) { .levels i { transition: none; } }

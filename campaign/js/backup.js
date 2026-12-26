@@ -1,5 +1,5 @@
-// Copies puzzles to the player's own Firebase account after they sign in with
-// Google. The phone's copy always comes first; this follows along behind it.
+// Saves progress to the player's account. Signed in, the phone keeps a copy too,
+// so playing offline works; this follows along behind it.
 import { cloud_ready, connect } from '../../js/cloud.js';
 import * as store from './store.js';
 
@@ -8,6 +8,7 @@ const KEPT = 100;  // most recent puzzles to sync
 let account = null;  // { firebase, db, uid } while signed in
 let stops = [];
 let changed = () => {};
+export let refused = false;  // the account isn't accepting saves
 
 /** @private */
 const isReal = user => Boolean(user && !user.isAnonymous);
@@ -16,7 +17,12 @@ const isReal = user => Boolean(user && !user.isAnonymous);
 const plain = value => JSON.parse(JSON.stringify(value));
 
 /** @private A failed write is retried by Firebase itself, except when refused. */
-const report = error => console.warn('Backup:', error.code ?? error.message);
+const report = error => {
+  console.warn('Backup:', error.code ?? error.message);
+  if (error.code !== 'permission-denied' || !account) return;
+  refused = true;
+  changed();
+};
 
 /** @private */
 const gameDoc = id => account.firebase.doc(account.db, 'campaigns', account.uid, 'games', id);
@@ -53,6 +59,7 @@ function follow(cloud, user) {
     }, report),
     firebase.onSnapshot(firebase.doc(db, 'campaigns', uid), { includeMetadataChanges: true }, snapshot => {
       if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
+      refused = false;
       if (store.receiveProgress(snapshot.data() ?? {})) sendProgress();
       changed();
     }, report),
@@ -87,9 +94,12 @@ function watchAccount(cloud) {
     stops.forEach(stop => stop());
     stops = [];
     account = null;
-    store.settings.signed_in = isReal(user) ? user.email || 'your account' : '';
-    store.saveSettings();
-    if (isReal(user)) follow(cloud, user);
+    if (isReal(user)) {
+      store.becomeMember(user.email || 'your account');
+      follow(cloud, user);
+    } else if (store.settings.signed_in) {
+      store.becomeGuest(store.settings.signed_in);
+    }
     changed();
   });
 }
@@ -127,8 +137,7 @@ export async function signIn(keep_seat) {
     await firebase.linkWithPopup(auth.currentUser, google);
     await auth.currentUser.getIdToken(true);
     const user = auth.currentUser;
-    store.settings.signed_in = user.email || user.providerData[0]?.email || 'your account';
-    store.saveSettings();
+    store.becomeMember(user.email || user.providerData[0]?.email || 'your account');
     if (!account) follow(cloud, user);
     changed();
   } catch (error) {
