@@ -1,0 +1,146 @@
+// Copies puzzles to the player's own Firebase account after they sign in with
+// Google. The phone's copy always comes first; this follows along behind it.
+import { cloud_ready, connect } from '../../js/cloud.js';
+import * as store from './store.js';
+
+const KEPT = 100;  // most recent puzzles to sync
+
+let account = null;  // { firebase, db, uid } while signed in
+let stops = [];
+let changed = () => {};
+
+/** @private */
+const isReal = user => Boolean(user && !user.isAnonymous);
+
+/** @private Firestore refuses undefined values; a trip through JSON drops them. */
+const plain = value => JSON.parse(JSON.stringify(value));
+
+/** @private A failed write is retried by Firebase itself, except when refused. */
+const report = error => console.warn('Backup:', error.code ?? error.message);
+
+/** @private */
+const gameDoc = id => account.firebase.doc(account.db, 'campaigns', account.uid, 'games', id);
+
+/** @private Sends one puzzle, or a marker that it was deleted. */
+function send(id, game) {
+  account.firebase.setDoc(gameDoc(id), game ? plain(game) : { id, deleted: true, updated_at: Date.now() }).catch(report);
+}
+
+/** @private Sends best times and daily finishes. */
+function sendProgress() {
+  const { best_times, daily_done, levels_done } = store.settings;
+  account.firebase.setDoc(account.firebase.doc(account.db, 'campaigns', account.uid), plain({ best_times, daily_done, levels_done })).catch(report);
+}
+
+/** @private Follows the account's data until sign-out. */
+function follow(cloud, user) {
+  account = { firebase: cloud.firebase, db: cloud.db, uid: user.uid };
+  const { firebase, db, uid } = account;
+  const games = firebase.query(firebase.collection(db, 'campaigns', uid, 'games'), firebase.orderBy('updated_at', 'desc'), firebase.limit(KEPT));
+  let first = true;
+  stops = [
+    firebase.onSnapshot(games, { includeMetadataChanges: true }, snapshot => {
+      const updates = snapshot.docChanges().filter(change => change.type !== 'removed' && !change.doc.metadata.hasPendingWrites).map(change => change.doc.data());
+      const newer_here = store.receiveGames(updates);
+      newer_here.forEach(game => send(game.id, game));
+      if (first && !snapshot.metadata.fromCache) {
+        // Puzzles played before signing in, or while offline.
+        first = false;
+        const known = new Set(snapshot.docs.map(item => item.id));
+        store.games.filter(game => !known.has(game.id)).slice(0, KEPT).forEach(game => send(game.id, game));
+      }
+      if (updates.length) changed();
+    }, report),
+    firebase.onSnapshot(firebase.doc(db, 'campaigns', uid), { includeMetadataChanges: true }, snapshot => {
+      if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
+      if (store.receiveProgress(snapshot.data() ?? {})) sendProgress();
+      changed();
+    }, report),
+  ];
+}
+
+store.onChange(({ game, deleted, progress }) => {
+  if (!account) return;
+  if (game) send(game.id, game);
+  if (deleted) deleted.forEach(id => send(id, null));
+  if (progress) sendProgress();
+});
+
+/** Starts following if this phone signed in before. redraw runs when anything arrives. */
+export async function startBackup(redraw) {
+  changed = redraw;
+  if (!cloud_ready || !store.settings.signed_in) return;
+  try {
+    watchAccount(await connect());
+  } catch (error) {
+    report(error);
+  }
+}
+
+let watching = false;
+
+/** @private */
+function watchAccount(cloud) {
+  if (watching) return;
+  watching = true;
+  cloud.firebase.onAuthStateChanged(cloud.auth, user => {
+    stops.forEach(stop => stop());
+    stops = [];
+    account = null;
+    store.settings.signed_in = isReal(user) ? user.email || 'your account' : '';
+    store.saveSettings();
+    if (isReal(user)) follow(cloud, user);
+    changed();
+  });
+}
+
+/** Loads Firebase ahead of the tap, because Safari only allows a sign-in window straight after one. */
+export const prepareSignIn = () => connect().then(watchAccount);
+
+let waiting = null;  // a sign-in held back until the game being played together ends
+
+/** Completes a sign-in that was held back. */
+export async function finishSignIn() {
+  if (!waiting) return;
+  const credential = waiting;
+  waiting = null;
+  const { firebase, auth } = await connect();
+  await firebase.signInWithCredential(auth, credential).catch(report);
+}
+
+/**
+ * Signs in with Google. Must run directly from a tap.
+ * Switching to an account that already exists would give up this player's seat,
+ * so with keep_seat it waits for finishSignIn. Returns true if it is waiting.
+ */
+export async function signIn(keep_seat) {
+  const cloud = await connect();
+  const { firebase, auth } = cloud;
+  const google = new firebase.GoogleAuthProvider();
+  watchAccount(cloud);
+  if (!auth.currentUser) {
+    await firebase.signInWithPopup(auth, google);
+    return false;
+  }
+  try {
+    // Upgrades the anonymous account, so games being played together keep their seat.
+    await firebase.linkWithPopup(auth.currentUser, google);
+    await auth.currentUser.getIdToken(true);
+    const user = auth.currentUser;
+    store.settings.signed_in = user.email || user.providerData[0]?.email || 'your account';
+    store.saveSettings();
+    if (!account) follow(cloud, user);
+    changed();
+  } catch (error) {
+    if (error.code !== 'auth/credential-already-in-use') throw error;
+    waiting = firebase.GoogleAuthProvider.credentialFromError(error);
+    if (keep_seat) return true;
+    await finishSignIn();
+  }
+  return false;
+}
+
+export async function leaveAccount() {
+  const { firebase, auth } = await connect();
+  await firebase.signOut(auth);
+}

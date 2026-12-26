@@ -25,6 +25,17 @@ npm test
 There is no build step. Any static host works, including GitHub Pages from the repository root.
 On an iPhone, open the site in Safari, then Share > Add to Home Screen.
 
+## Campaign preview
+
+`campaign/` is a trial version with levels and accounts, at its own address. It shares the puzzle code in
+`js/`, but keeps its own saves and its own Firestore collections, so it can't affect the main app.
+
+- **Levels** are listed in `campaign/js/levels.js`: a section, then its themes and difficulties in order.
+- **Sharing** needs a Google account, which may share 5 puzzles a day. Friends join as guests, and only the
+  account that shared can pick the next puzzle. `firestore.rules` enforces all of this.
+- **Plans** are set in the Firebase console: Firestore > `accounts` > find the email > change `plan` to
+  `plus` (100 a day) or `pro` (no limit). An account appears there after its first share.
+
 ## Firebase
 
 Playing together and backup need a Firebase project (the free plan is enough):

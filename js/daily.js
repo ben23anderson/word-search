@@ -10,8 +10,8 @@ export function today(date = new Date()) {
 
 const dayNumber = day => Date.parse(day) / 86400000;
 
-/** @private Random numbers that repeat exactly for the same seed (mulberry32). */
-function seededRandom(seed) {
+/** Random numbers that repeat exactly for the same seed (mulberry32). */
+export function seededRandom(seed) {
   return () => {
     seed = (seed + 0x6D2B79F5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);

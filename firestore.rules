@@ -66,5 +66,97 @@ service cloud.firestore {
           && request.resource.data.at == request.time;
       }
     }
+
+    // ===== Campaign preview (campaign/). Nothing above depends on this part. =====
+
+    // A real account: signed in with Google, not a guest.
+    function hasAccount() { return signedIn() && 'google.com' in request.auth.token.firebase.identities; }
+
+    // Sharing limits reset at midnight Pacific standard time, like Firebase's own.
+    function shareDay() { return (request.time - duration.value(8, 'h')).date(); }
+
+    // ----- Plans: change "plan" to 'plus' or 'pro' in the Firebase console. The app can't. -----
+    match /accounts/{uid} {
+      allow get: if hasAccount() && request.auth.uid == uid;
+      allow create: if hasAccount() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['plan', 'email'])
+        && request.resource.data.plan == 'free'
+        && request.resource.data.email == request.auth.token.email;
+    }
+
+    // ----- How many puzzles an account shared today. Goes up by one with each share, and only then. -----
+    match /share_counts/{uid} {
+      function plan() {
+        return exists(/databases/$(database)/documents/accounts/$(uid)) ? get(/databases/$(database)/documents/accounts/$(uid)).data.plan : 'free';
+      }
+      function withinPlan(count) { return count <= 5 || (plan() == 'plus' && count <= 100) || plan() == 'pro'; }
+      function countedToday() { return resource != null && resource.data.day == shareDay() ? resource.data.count : 0; }
+
+      allow get: if hasAccount() && request.auth.uid == uid;
+      allow create, update: if hasAccount() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['day', 'count', 'last_share'])
+        && request.resource.data.day == shareDay()
+        && request.resource.data.count == countedToday() + 1
+        && withinPlan(request.resource.data.count)
+        && !exists(/databases/$(database)/documents/shares/$(request.resource.data.last_share))
+        && getAfter(/databases/$(database)/documents/shares/$(request.resource.data.last_share)).data.host == uid;
+    }
+
+    // ----- Backup of campaign progress and puzzles -----
+    match /campaigns/{uid} {
+      allow read, write: if hasAccount() && request.auth.uid == uid;
+      match /games/{game} { allow read, write: if hasAccount() && request.auth.uid == uid; }
+    }
+
+    // ----- Shared puzzles: started by accounts, played by anyone with the link -----
+    match /shares/{share} {
+      allow get: if signedIn();
+
+      allow create: if hasAccount()
+        && request.resource.data.keys().hasOnly(['host', 'mode', 'title', 'difficulty', 'cols', 'rows', 'letters', 'words', 'created_at', 'started_at', 'next_room'])
+        && request.resource.data.host == request.auth.uid
+        && getAfter(/databases/$(database)/documents/share_counts/$(request.auth.uid)).data.last_share == share
+        && request.resource.data.mode in ['team', 'race']
+        && request.resource.data.title is string && request.resource.data.title.size() <= 400
+        && request.resource.data.cols is int && request.resource.data.rows is int
+        && request.resource.data.letters is string && request.resource.data.letters.size() <= 400
+        && request.resource.data.letters.size() == request.resource.data.cols * request.resource.data.rows
+        && request.resource.data.words is list && request.resource.data.words.size() >= 1 && request.resource.data.words.size() <= 40
+        && request.resource.data.created_at == request.time
+        && request.resource.data.started_at == (request.resource.data.mode == 'team' ? request.time : null)
+        && request.resource.data.next_room == null;
+
+      // Only the account that shared it can start the race or pick the next puzzle.
+      allow update: if signedIn() && resource.data.host == request.auth.uid && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['started_at'])
+          && resource.data.started_at == null && request.resource.data.started_at == request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next_room'])
+          && resource.data.next_room == null
+          && getAfter(/databases/$(database)/documents/shares/$(request.resource.data.next_room)).data.host == request.auth.uid));
+
+      match /players/{seat} {
+        allow read: if signedIn();
+        allow create: if signedIn() && seat in ['0', '1', '2', '3', '4', '5']
+          && request.resource.data.keys().hasOnly(['uid', 'name'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20;
+      }
+
+      // getAfter, because a puzzle shared halfway through brings its found words along.
+      match /finds/{word} {
+        function room() { return getAfter(/databases/$(database)/documents/shares/$(share)).data; }
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && word.matches('^[0-9]{1,2}$')
+          && int(word) < room().words.size()
+          && room().started_at != null
+          && request.resource.data.keys().hasOnly(['seat', 'from', 'to', 'at'])
+          && request.resource.data.seat in ['0', '1', '2', '3', '4', '5']
+          && getAfter(/databases/$(database)/documents/shares/$(share)/players/$(request.resource.data.seat)).data.uid == request.auth.uid
+          && request.resource.data.from is int && request.resource.data.from >= 0 && request.resource.data.from < 400
+          && request.resource.data.to is int && request.resource.data.to >= 0 && request.resource.data.to < 400
+          && request.resource.data.at == request.time;
+      }
+    }
   }
 }

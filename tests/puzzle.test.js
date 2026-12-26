@@ -9,7 +9,7 @@ import { packPuzzle, unpackPuzzle } from '../js/share.js';
 import { findTheme, ownWords } from '../js/themes.js';
 
 globalThis.fetch = async path => {
-  const text = await readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const text = await readFile(path, 'utf8');
   return { ok: true, text: async () => text, json: async () => JSON.parse(text) };
 };
 
