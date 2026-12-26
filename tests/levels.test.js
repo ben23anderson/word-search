@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DIFFICULTIES } from '../js/grid.js';
-import { levels, makeLevel, sections } from '../campaign/js/levels.js';
+import { levels, makeLevel, sections } from '../js/levels.js';
 
 test('every campaign level makes a full puzzle, the same each time, and never gets easier', () => {
   const order = Object.keys(DIFFICULTIES);

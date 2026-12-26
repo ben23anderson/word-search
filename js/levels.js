@@ -1,9 +1,9 @@
 // The campaign: a trip that starts at home and ends among the stars.
 // Each section has six levels, and each level its own theme. A theme is a name
 // from js/categories.js, or one of the lists here.
-import { curated_themes } from '../../js/categories.js';
-import { DIFFICULTIES, makePuzzle } from '../../js/grid.js';
-import { seededRandom } from '../../js/daily.js';
+import { curated_themes } from './categories.js';
+import { DIFFICULTIES, makePuzzle } from './grid.js';
+import { seededRandom } from './daily.js';
 
 const EXTRA_THEMES = {
   'Night sky': 'moon, stars, comet, meteor, twilight, midnight, planet, eclipse, telescope, aurora, constellation, crescent, satellite, owl, darkness, dusk, galaxy, moonlight, venus, wishing star, dawn, lantern, horizon, shadow',

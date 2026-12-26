@@ -1,4 +1,4 @@
-// Tries to break the campaign preview's sharing limits. Needs the emulators, like rules.js.
+// Tries to break the sharing limits. Needs the emulators, like rules.js.
 import test, { after, before, beforeEach } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -49,6 +49,10 @@ test('a free account gets five a day', async () => {
   await assertFails(share(ann, 'bob', 's6', 1));
 });
 
+test('a share must be a real puzzle', async () => {
+  for (const extra of [{ letters: 'CAT' }, { extra: 1 }, { words: [] }, { mode: 'race' }]) await assertFails(share(member('ann'), 'ann', 's1', 1, { extra }));
+});
+
 test('a new day starts again at one', async () => {
   await setAsAdmin('share_counts/ann', { day: day(-1), count: 5, last_share: 'old' });
   await assertFails(share(member('ann'), 'ann', 's1', 6));
@@ -86,7 +90,7 @@ test('a puzzle shared halfway brings its found words along', async () => {
   await assertFails(share(member('ann'), 'ann', 's2', 2, { finds: 2, extra: { mode: 'race', started_at: null } }));
 });
 
-test('campaign progress is private', async () => {
+test('saved progress is private', async () => {
   await assertSucceeds(setDoc(doc(member('ann'), 'campaigns/ann'), { levels_done: { 1: 40 } }));
   await assertFails(getDoc(doc(member('bob'), 'campaigns/ann')));
   await assertFails(setDoc(doc(guest('ann'), 'campaigns/ann'), {}));

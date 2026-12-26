@@ -5,7 +5,7 @@
 const APP = 'word_app';
 const DATA = 'word_data_2';
 const APP_FILES = ['./', 'css/style.css', 'js/app.js', 'js/grid.js', 'js/themes.js', 'js/categories.js', 'js/store.js',
-  'js/daily.js', 'js/share.js', 'js/sound.js',
+  'js/daily.js', 'js/levels.js', 'js/share.js', 'js/sound.js',
   'js/cloud.js', 'js/together.js', 'js/backup.js', 'js/firebase-config.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

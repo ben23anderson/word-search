@@ -1,6 +1,7 @@
-// Copies puzzles to the player's own Firebase account after they sign in with
-// Google. The phone's copy always comes first; this follows along behind it.
+// Saves progress to the player's account. Signed in, the phone keeps a copy too,
+// so playing offline works; this follows along behind it.
 import { cloud_ready, connect } from './cloud.js';
+import { cleanUp } from './together.js';
 import * as store from './store.js';
 
 const KEPT = 100;  // most recent puzzles to sync
@@ -8,6 +9,7 @@ const KEPT = 100;  // most recent puzzles to sync
 let account = null;  // { firebase, db, uid } while signed in
 let stops = [];
 let changed = () => {};
+export let refused = false;  // the account isn't accepting saves
 
 /** @private */
 const isReal = user => Boolean(user && !user.isAnonymous);
@@ -16,10 +18,15 @@ const isReal = user => Boolean(user && !user.isAnonymous);
 const plain = value => JSON.parse(JSON.stringify(value));
 
 /** @private A failed write is retried by Firebase itself, except when refused. */
-const report = error => console.warn('Backup:', error.code ?? error.message);
+const report = error => {
+  console.warn('Backup:', error.code ?? error.message);
+  if (error.code !== 'permission-denied' || !account) return;
+  refused = true;
+  changed();
+};
 
 /** @private */
-const gameDoc = id => account.firebase.doc(account.db, 'users', account.uid, 'games', id);
+const gameDoc = id => account.firebase.doc(account.db, 'campaigns', account.uid, 'games', id);
 
 /** @private Sends one puzzle, or a marker that it was deleted. */
 function send(id, game) {
@@ -27,17 +34,39 @@ function send(id, game) {
 }
 
 /** @private Sends best times and daily finishes. */
-function sendProgress() {
-  const { best_times, daily_done } = store.settings;
-  account.firebase.setDoc(account.firebase.doc(account.db, 'users', account.uid), plain({ best_times, daily_done })).catch(report);
+function sendProgress(more = {}) {
+  const { best_times, daily_done, levels_done } = store.settings;
+  account.firebase.setDoc(account.firebase.doc(account.db, 'campaigns', account.uid), plain({ best_times, daily_done, levels_done, ...more }), { merge: true }).catch(report);
+}
+
+/**
+ * @private
+ * Brings over what this account saved before levels, from users/{uid}, once.
+ * The old copy stays where it is.
+ */
+async function bringEarlier() {
+  const mine = account, { firebase, db, uid } = account;
+  try {
+    const [progress, saved] = await Promise.all([
+      firebase.getDocFromServer(firebase.doc(db, 'users', uid)), firebase.getDocsFromServer(firebase.collection(db, 'users', uid, 'games'))]);
+    if (account !== mine) return;
+    const earlier = saved.docs.map(item => item.data()).filter(game => !game.deleted), ids = new Set(earlier.map(game => game.id));
+    store.receiveGames(earlier);
+    store.receiveProgress(progress.data() ?? {});
+    store.games.filter(game => ids.has(game.id)).forEach(game => send(game.id, game));
+    sendProgress({ brought_earlier: true });
+    changed();
+  } catch (error) {
+    console.warn('Backup:', error.code ?? error.message);  // tried again next time
+  }
 }
 
 /** @private Follows the account's data until sign-out. */
 function follow(cloud, user) {
   account = { firebase: cloud.firebase, db: cloud.db, uid: user.uid };
   const { firebase, db, uid } = account;
-  const games = firebase.query(firebase.collection(db, 'users', uid, 'games'), firebase.orderBy('updated_at', 'desc'), firebase.limit(KEPT));
-  let first = true;
+  const games = firebase.query(firebase.collection(db, 'campaigns', uid, 'games'), firebase.orderBy('updated_at', 'desc'), firebase.limit(KEPT));
+  let first = true, bringing = false;
   stops = [
     firebase.onSnapshot(games, { includeMetadataChanges: true }, snapshot => {
       const updates = snapshot.docChanges().filter(change => change.type !== 'removed' && !change.doc.metadata.hasPendingWrites).map(change => change.doc.data());
@@ -51,12 +80,24 @@ function follow(cloud, user) {
       }
       if (updates.length) changed();
     }, report),
-    firebase.onSnapshot(firebase.doc(db, 'users', uid), { includeMetadataChanges: true }, snapshot => {
+    firebase.onSnapshot(firebase.doc(db, 'campaigns', uid), { includeMetadataChanges: true }, snapshot => {
       if (snapshot.metadata.hasPendingWrites || snapshot.metadata.fromCache) return;
+      refused = false;
       if (store.receiveProgress(snapshot.data() ?? {})) sendProgress();
+      if (!snapshot.data()?.brought_earlier && !bringing) {
+        bringing = true;
+        bringEarlier();
+      }
       changed();
     }, report),
+    // The plan is changed in the Firebase console and shows here at once.
+    firebase.onSnapshot(firebase.doc(db, 'accounts', uid), snapshot => {
+      store.settings.plan = snapshot.data()?.plan ?? 'free';
+      store.saveSettings();
+      changed();
+    }, error => console.warn('Plan:', error.code ?? error.message)),
   ];
+  cleanUp();
 }
 
 store.onChange(({ game, deleted, progress }) => {
@@ -87,9 +128,12 @@ function watchAccount(cloud) {
     stops.forEach(stop => stop());
     stops = [];
     account = null;
-    store.settings.signed_in = isReal(user) ? user.email || 'your account' : '';
-    store.saveSettings();
-    if (isReal(user)) follow(cloud, user);
+    if (isReal(user)) {
+      store.becomeMember(user.email || 'your account');
+      follow(cloud, user);
+    } else if (store.settings.signed_in) {
+      store.becomeGuest(store.settings.signed_in);
+    }
     changed();
   });
 }
@@ -127,8 +171,7 @@ export async function signIn(keep_seat) {
     await firebase.linkWithPopup(auth.currentUser, google);
     await auth.currentUser.getIdToken(true);
     const user = auth.currentUser;
-    store.settings.signed_in = user.email || user.providerData[0]?.email || 'your account';
-    store.saveSettings();
+    store.becomeMember(user.email || user.providerData[0]?.email || 'your account');
     if (!account) follow(cloud, user);
     changed();
   } catch (error) {

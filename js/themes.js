@@ -11,7 +11,7 @@ const shard_cache = {};
 
 /** @private */
 async function getFile(path) {
-  const response = await fetch(new URL(`../${path}`, import.meta.url));  // works from campaign/ too
+  const response = await fetch(new URL(`../${path}`, import.meta.url));
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
   return response;
 }

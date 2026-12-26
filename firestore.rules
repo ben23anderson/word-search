@@ -7,70 +7,24 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
 
-    // ----- Backup: private to its owner, who must have a real account -----
-    match /users/{uid} {
-      function isOwner() {
-        return signedIn() && request.auth.uid == uid && 'google.com' in request.auth.token.firebase.identities;
-      }
-      allow read, write: if isOwner();
-      match /games/{game} { allow read, write: if isOwner(); }
-    }
-
-    // ----- Playing together: anyone holding the link (its id can't be guessed or listed) -----
-    match /rooms/{room} {
-      allow get: if signedIn();
-
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['host', 'mode', 'title', 'difficulty', 'cols', 'rows', 'letters', 'words', 'created_at', 'started_at', 'next_room'])
-        && request.resource.data.host == request.auth.uid
-        && request.resource.data.mode in ['team', 'race']
-        && request.resource.data.title is string && request.resource.data.title.size() <= 400
-        && request.resource.data.cols is int && request.resource.data.rows is int
-        && request.resource.data.letters is string && request.resource.data.letters.size() <= 400
-        && request.resource.data.letters.size() == request.resource.data.cols * request.resource.data.rows
-        && request.resource.data.words is list && request.resource.data.words.size() >= 1 && request.resource.data.words.size() <= 40
-        && request.resource.data.created_at == request.time
-        && request.resource.data.started_at == (request.resource.data.mode == 'team' ? request.time : null)
-        && request.resource.data.next_room == null;
-
-      // Only two things ever change: the host starts a race, and one follow-up game is linked.
-      allow update: if signedIn() && (
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['started_at'])
-          && resource.data.host == request.auth.uid && resource.data.started_at == null
-          && request.resource.data.started_at == request.time)
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next_room'])
-          && resource.data.next_room == null
-          && request.resource.data.next_room is string && request.resource.data.next_room.matches('^[A-Za-z0-9]{20}$')));
-
-      // Six seats, one per pen color. A taken seat can't be taken again, which caps the game at six.
-      match /players/{seat} {
-        allow read: if signedIn();
-        allow create: if signedIn() && seat in ['0', '1', '2', '3', '4', '5']
-          && request.resource.data.keys().hasOnly(['uid', 'name'])
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20;
-      }
-
-      // One record per word. The first to arrive creates it; nobody can change it after.
-      match /finds/{word} {
-        allow read: if signedIn();
-        allow create: if signedIn()
-          && word.matches('^[0-9]{1,2}$')
-          && int(word) < get(/databases/$(database)/documents/rooms/$(room)).data.words.size()
-          && get(/databases/$(database)/documents/rooms/$(room)).data.started_at != null
-          && request.resource.data.keys().hasOnly(['seat', 'from', 'to', 'at'])
-          && request.resource.data.seat in ['0', '1', '2', '3', '4', '5']
-          && get(/databases/$(database)/documents/rooms/$(room)/players/$(request.resource.data.seat)).data.uid == request.auth.uid
-          && request.resource.data.from is int && request.resource.data.from >= 0 && request.resource.data.from < 400
-          && request.resource.data.to is int && request.resource.data.to >= 0 && request.resource.data.to < 400
-          && request.resource.data.at == request.time;
-      }
-    }
-
-    // ===== Campaign preview (campaign/). Nothing above depends on this part. =====
-
     // A real account: signed in with Google, not a guest.
     function hasAccount() { return signedIn() && 'google.com' in request.auth.token.firebase.identities; }
+
+    // Rooms last a day. After that, any account's phone may clear them away.
+    function expired(room) { return room.created_at < request.time - duration.value(24, 'h'); }
+
+    // ----- From before levels and accounts: kept so earlier progress can be brought over, and old rooms cleared -----
+    match /users/{uid} {
+      allow read: if hasAccount() && request.auth.uid == uid;
+      match /games/{game} { allow read: if hasAccount() && request.auth.uid == uid; }
+    }
+    match /rooms/{room} {
+      allow list, delete: if hasAccount() && expired(resource.data);
+      match /{part}/{item} {
+        allow read: if signedIn();
+        allow delete: if hasAccount() && expired(get(/databases/$(database)/documents/rooms/$(room)).data);
+      }
+    }
 
     // Sharing limits reset at midnight Pacific standard time, like Firebase's own.
     function shareDay() { return (request.time - duration.value(8, 'h')).date(); }
@@ -102,7 +56,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/shares/$(request.resource.data.last_share)).data.host == uid;
     }
 
-    // ----- Backup of campaign progress and puzzles -----
+    // ----- Saved progress and puzzles: private to their owner -----
     match /campaigns/{uid} {
       allow read, write: if hasAccount() && request.auth.uid == uid;
       match /games/{game} { allow read, write: if hasAccount() && request.auth.uid == uid; }
@@ -110,7 +64,8 @@ service cloud.firestore {
 
     // ----- Shared puzzles: started by accounts, played by anyone with the link -----
     match /shares/{share} {
-      allow get: if signedIn();
+      allow get: if signedIn();  // the id can't be guessed
+      allow list, delete: if hasAccount() && expired(resource.data);
 
       allow create: if hasAccount()
         && request.resource.data.keys().hasOnly(['host', 'mode', 'title', 'difficulty', 'cols', 'rows', 'letters', 'words', 'created_at', 'started_at', 'next_room'])
@@ -134,18 +89,22 @@ service cloud.firestore {
           && resource.data.next_room == null
           && getAfter(/databases/$(database)/documents/shares/$(request.resource.data.next_room)).data.host == request.auth.uid));
 
+      // Six seats, one per pen color. A taken seat can't be taken again, which caps the game at six.
       match /players/{seat} {
         allow read: if signedIn();
-        allow create: if signedIn() && seat in ['0', '1', '2', '3', '4', '5']
+        allow delete: if hasAccount() && expired(get(/databases/$(database)/documents/shares/$(share)).data);
+        allow create: if signedIn() && existsAfter(/databases/$(database)/documents/shares/$(share)) && seat in ['0', '1', '2', '3', '4', '5']
           && request.resource.data.keys().hasOnly(['uid', 'name'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 20;
       }
 
+      // One record per word. The first to arrive creates it; nobody can change it after.
       // getAfter, because a puzzle shared halfway through brings its found words along.
       match /finds/{word} {
         function room() { return getAfter(/databases/$(database)/documents/shares/$(share)).data; }
         allow read: if signedIn();
+        allow delete: if hasAccount() && expired(get(/databases/$(database)/documents/shares/$(share)).data);
         allow create: if signedIn()
           && word.matches('^[0-9]{1,2}$')
           && int(word) < room().words.size()
