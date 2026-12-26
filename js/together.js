@@ -51,22 +51,8 @@ export async function joinRoom(id, name, preferred_seat) {
   }));
 }
 
-/** Follows a group from the game in their link to the one they are on now. */
-export async function latestRoom(id) {
-  const { firebase, db } = await withTimeout(connectPlayer());
-  return withTimeout(firebase.runTransaction(db, async transaction => {
-    const seen = new Set();
-    while (!seen.has(id)) {
-      seen.add(id);
-      const next_room = (await transaction.get(firebase.doc(db, 'rooms', id))).data()?.next_room;
-      if (next_room) id = next_room;
-    }
-    return id;
-  }));
-}
-
 /**
- * Calls changed({ started_at, next_room, players, finds }) on every change, with
+ * Calls changed({ started_at, next_room, players, finds, complete }) on every change, with
  * only the parts that have loaded. Returns a function that stops watching.
  */
 export function watchRoom(id, changed, failed) {
@@ -99,8 +85,9 @@ export function watchRoom(id, changed, failed) {
         firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'players'), players => {
           update({ players: players.docs.map(player => ({ seat: Number(player.id), name: player.data().name })) });
         }, again),
-        firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'finds'), finds => {
-          update({ finds: finds.docs.map(find => {
+        firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'finds'), { includeMetadataChanges: true }, finds => {
+          // Offline, this can be an empty list that says nothing about what was found.
+          update({ complete: !finds.metadata.fromCache, finds: finds.docs.map(find => {
             const { seat, from, to, at } = find.data({ serverTimestamps: 'estimate' });
             return { word: Number(find.id), seat: Number(seat), from, to, at: millis(at) };
           }) });
@@ -116,13 +103,13 @@ export function watchRoom(id, changed, failed) {
   // Each look costs one read: the number of finds during a game, or the room itself
   // while waiting for a race to start or for the next puzzle.
   const check = setInterval(async () => {
-    if (document.hidden || !state.finds || retry) return;
+    if (document.hidden || retry) return;
     try {
       const { firebase, db } = await connectPlayer();
       let behind;
-      if (state.started_at && state.finds.length < word_count) {
+      if (!state.finds || (state.started_at && state.finds.length < word_count)) {
         const { count } = (await firebase.getCountFromServer(firebase.collection(db, 'rooms', id, 'finds'))).data();
-        behind = () => state.finds.length < count;
+        behind = () => !state.finds || state.finds.length < count;
       } else {
         const room = await firebase.runTransaction(db, transaction => transaction.get(firebase.doc(db, 'rooms', id)));
         const { started_at, next_room } = room.data();

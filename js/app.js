@@ -5,7 +5,7 @@ import { SHARDS, findTheme, ownWords } from './themes.js';
 import { dailyTheme, makeDaily, streak, today } from './daily.js';
 import { checkPuzzle, packPuzzle, unpackPuzzle } from './share.js';
 import { cloud_ready } from './cloud.js';
-import { SEATS, claimWord, createRoom, joinRoom, latestRoom, linkNextRoom, startRace, watchRoom } from './together.js';
+import { SEATS, claimWord, createRoom, joinRoom, linkNextRoom, startRace, watchRoom } from './together.js';
 import { finishSignIn, leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
 import { playFinished, playFound, playSwipe, wakeSound } from './sound.js';
 import * as store from './store.js';
@@ -26,6 +26,7 @@ let group = null;       // the finished room whose players go on together
 let moving = false;     // already on the way to the group's next puzzle
 let invite = false;     // show the invite once a new game opens
 let notice = null;      // a passing message under the title: { text, until }
+let follow_to = null;   // the group's next puzzle, if they moved on while we were here
 let following = null;   // the finished puzzle we are about to leave with the group
 let hint = null;        // { word, step }: step 1 shades a quarter, step 2 circles a letter
 
@@ -650,7 +651,7 @@ async function joinNext(room, message) {
   if (moving) return;
   moving = true;
   try {
-    message.textContent = await enterRoom(await latestRoom(room.next_room)) ?? '';
+    message.textContent = await enterRoom(room.next_room) ?? '';
   } catch (error) {
     console.warn('Together:', error.code ?? error.message);
     message.textContent = 'Couldn\u2019t join. Check your connection and try again.';
@@ -738,10 +739,12 @@ function watchGame() {
 }
 
 /** @private Copies the database's view into the puzzle. Returns a newly found word, if any. */
-function applyRoom({ players, finds, started_at, next_room }, first) {
+function applyRoom({ players, finds, complete, started_at, next_room }, first) {
   const { room, words } = game, before = JSON.stringify(game);
   if (players) room.players = players;
   if (started_at !== undefined) room.started_at = started_at;
+  // Go along only if the group moves on while we are here, not when opening an old link.
+  if (next_room && room.next_room === null) follow_to = next_room;
   if (next_room !== undefined) room.next_room = next_room;
 
   let fresh, finder;
@@ -752,8 +755,8 @@ function applyRoom({ players, finds, started_at, next_room }, first) {
       if (find && find.from < cells && find.to < cells && cellsBetween(find.from, find.to, game.cols)) {
         if (!word.found) { fresh = word; finder = find.seat; }
         Object.assign(word, { found: PENS[find.seat], found_by: find.seat, marked_from: find.from, marked_to: find.to });
-      } else {
-        word.found = null;
+      } else if (complete) {
+        word.found = null;  // someone else was first, and the database said no to ours
       }
     });
     if (room.mode === 'race' && room.started_at) {
@@ -811,7 +814,7 @@ const linkedRoom = link => link.match(/#(?:together\/|puzzle\/room-)([A-Za-z0-9]
 /** @private Moves on with the group a moment after someone picks the next puzzle. */
 function followGroup() {
   const finished = game;
-  if (!finished?.room?.next_room || moving || !$('finished_sheet').open || finished === following) return;
+  if (!finished?.room || !follow_to || follow_to !== finished.room.next_room || moving || !$('finished_sheet').open || finished === following) return;
   following = finished;
   $('finished_text').textContent = 'Your group has a new puzzle. Taking you there\u2026';
   setTimeout(() => {
@@ -825,7 +828,7 @@ async function join() {
   $('join_button').disabled = true;
   $('join_message').textContent = 'Joining\u2026';
   try {
-    $('join_message').textContent = await enterRoom(await latestRoom(linkedRoom(location.hash))) ?? '';
+    $('join_message').textContent = await enterRoom(linkedRoom(location.hash)) ?? '';
   } catch (error) {
     console.warn('Together:', error.code ?? error.message);
     $('join_message').textContent = 'Couldn\u2019t join. Check your connection and try again.';
@@ -953,12 +956,17 @@ function showScreen() {
   if (location.hash === '#daily') return location.replace(`#puzzle/${addGame({ id: `daily-${today()}`, ...makeDaily(today()) })}`);
   const packed = location.hash.match(/^#shared\/(.+)/)?.[1], shared = packed && unpackPuzzle(packed);
   if (shared) {
-    // The same link always opens the same saved puzzle.
+    // Your own puzzle, or one opened before: carry on with the copy that has the most found.
+    store.refreshGames();
+    const [known] = store.games.filter(saved => !saved.room && saved.letters === shared.letters && saved.cols === shared.cols)
+      .sort((a, b) => foundCount(b) - foundCount(a));
+    if (known) return location.replace(`#puzzle/${known.id}`);
     let code = 0;
     for (const letter of packed) code = (Math.imul(code, 31) + letter.charCodeAt(0)) >>> 0;
     return location.replace(`#puzzle/${addGame({ id: `shared-${code.toString(36)}`, ...shared })}`);
   }
 
+  store.refreshGames();
   const room_id = linkedRoom(location.hash), id = location.hash.match(/^#puzzle\/(.+)/)?.[1];
   const day = id?.match(/^daily-(\d{4}-\d\d-\d\d)$/)?.[1];
   if (day && day <= today()) addGame({ id, ...makeDaily(day) });
@@ -968,7 +976,7 @@ function showScreen() {
 
   document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close());
   stop_watching?.();
-  stop_watching = notice = null;
+  stop_watching = notice = follow_to = null;
   $('play').classList.remove('waiting');
   if (game && !game.finished_at && store.games.some(saved => saved.id === game.id)) store.saveGame(game);
   game = store.games.find(saved => saved.id === id) ?? null;
@@ -1092,7 +1100,11 @@ setInterval(() => {
   drawStatus();
 }, 1000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !game) drawHome();  // the day may have changed
+  if (!document.hidden) {
+    store.refreshGames();
+    if (game) redraw();
+    else drawHome();  // the day may have changed
+  }
   if (document.hidden && game && !game.finished_at) store.saveGame(game);
 });
 
@@ -1105,6 +1117,12 @@ applyLook();
 if (settings.players === 'together' && !cloud_ready) settings.players = 1;
 showScreen();
 addEventListener('hashchange', showScreen);
+addEventListener('storage', event => {
+  // Another tab saved a puzzle.
+  if (event.key !== 'word_search_games') return;
+  store.refreshGames();
+  redraw();
+});
 if (settings.downloaded_data === DATA) Object.assign($('download_button'), { textContent: 'All themes downloaded', disabled: true });
 navigator.serviceWorker?.register('sw.js');
 startBackup(redraw);
