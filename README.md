@@ -1,7 +1,7 @@
 # Word Search
 
 Type any theme and get a word search about it. Built for iPhone, played in the browser.
-Without an account you can play any theme and join friends. A free Google account saves progress, opens the campaign and shares puzzles.
+Without an account you can start as many puzzles as you like, on any theme, and play them with friends. A free Google account saves progress and opens the campaign.
 
 - **Campaign.** 48 levels in eight sections, easy to expert, listed in `js/levels.js`.
 - **Any theme.** 208,000 themes and 11.9 million word-to-theme tags. Unknown phrases are blended from the parts it knows, and small typos are fixed. A comma-separated list ("Maya, Theo, Grandma") becomes its own puzzle, on a bigger grid if the names need it.
@@ -11,8 +11,8 @@ Without an account you can play any theme and join friends. A free Google accoun
 - **Daily puzzle.** The date picks the theme and the grid, so everyone gets the same one. Finishing on the day builds a streak.
 - **Two-player race.** One phone, two colors: tap your color to claim a word, then mark it.
 - **Playing together.** Up to six phones on one puzzle, as a team or a race. The first to mark a word keeps it.
-- **Sharing.** Send a link to a puzzle, even halfway through. Friends join as guests, and only whoever shared it picks the next one. Shared puzzles last 24 hours; each phone keeps its own copy.
-- **Accounts.** Levels, puzzles, streak and best times are saved to the account, with a copy on the phone for playing offline. Without one, only the current puzzle is kept.
+- **Sharing.** Send a link to a puzzle, even halfway through. Nobody needs an account, and only whoever shared it picks the next one. Shared puzzles last 24 hours; each phone keeps its own copy.
+- **Accounts.** Levels, puzzles, streak and best times are saved to the account, with a copy on the phone for playing offline. Without one, puzzles in progress stay on the phone.
 - **Results.** Send a finished puzzle's result without giving words away, with a link that challenges a friend to beat your time. The puzzle travels in the link, so it doesn't use a daily share.
 - **Larger letters.** A setting that keeps Hard and Expert to ten columns.
 - **Best times** per difficulty, for full puzzles finished alone without hints.
@@ -31,13 +31,13 @@ On an iPhone, open the site in Safari, then Share > Add to Home Screen.
 
 ## Plans
 
-A free account shares 5 puzzles a day, Plus 100, and Pro has no limit. To change someone's plan, open the
+A free account shares 5 puzzles a day, Plus 100, and Pro has no limit. For now, guests have no limit either. To change someone's plan, open the
 Firebase console: Firestore > `accounts` > find the email > set `plan` to `plus` or `pro`. An account appears
 there after its first share. `firestore.rules` enforces the limits.
 
 ## Firebase
 
-Accounts and sharing need a Firebase project (the free plan is enough):
+Accounts and playing together need a Firebase project (the free plan is enough):
 
 1. Create a **Firestore** database, and paste `firestore.rules` into its Rules tab.
 2. Under Authentication, turn on **Anonymous** and **Google**, and add the site's address under Settings > Authorized domains.

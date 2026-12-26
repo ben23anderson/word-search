@@ -73,11 +73,11 @@ const isMember = () => Boolean(settings.signed_in || read('word_search_campaign_
 
 let stored = true;  // false when the phone refuses to store anything
 
-/** @private Stores the list, newest first, keeping every unfinished puzzle and the latest finished ones. */
+/** @private Stores the list, newest first, keeping every unfinished puzzle and the latest finished ones. A guest keeps a finished one only until the next. */
 function keepGames(list) {
   let finished = 0;
   games = list.sort((a, b) => b.updated_at - a.updated_at).filter(game => !game.finished_at || ++finished <= FINISHED_KEPT);
-  if (!isMember()) games = games.slice(0, 1);  // without an account, only the current puzzle is kept
+  if (!isMember()) games = games.filter((game, i) => !i || !game.finished_at);
   stored = write('word_search_campaign_games', games);
   return stored;
 }
@@ -105,21 +105,23 @@ export const refreshSettings = () => Object.assign(settings, read('word_search_c
 
 /**
  * After signing out: keeps the current puzzle and sets everything else aside.
+ * Without an owner, every puzzle in progress stays.
  * Nothing is deleted. It returns when the same person signs in, or for progress
  * made without an account (owner ''), when anyone does.
  */
 export function becomeGuest(owner) {
   refreshGames();
-  const current = games.find(game => !game.finished_at && !game.level);
+  const open_games = games.filter(game => !game.finished_at && !game.level);
+  const kept = owner ? open_games.slice(0, 1) : open_games;
   const { best_times, daily_done, levels_done } = settings;
-  const others = games.filter(game => game !== current);
+  const others = games.filter(game => !kept.includes(game));
   if (others.length || daily_done.length || Object.keys({ ...best_times, ...levels_done }).length) {
     const aside = { owner, games: others, progress: { best_times, daily_done, levels_done } };
     if (!write(ASIDE, [...read(ASIDE, []), aside])) return;  // no room to set it aside, so leave it where it is
   }
   Object.assign(settings, { signed_in: '', plan: '', best_times: {}, daily_done: [], levels_done: {} });
   saveSettings();
-  keepGames(current ? [current] : []);
+  keepGames(kept);
 }
 
 /** After signing in: brings back what was set aside for this person. */
@@ -210,7 +212,7 @@ function bringEarlier() {
   if (isMember() && owner && owner !== settings.signed_in) {
     if (!write(ASIDE, [...read(ASIDE, []), { owner, games: earlier, progress: { best_times, daily_done, levels_done } }])) return;
   } else {
-    // Stored whole, even for a guest: becomeGuest then sets aside all but the current puzzle.
+    // Stored whole, even for a guest: becomeGuest then sets aside what a guest can't keep.
     const known = new Set(games.map(game => game.id));
     const all = [...games, ...earlier.filter(game => !known.has(game.id))].sort((a, b) => b.updated_at - a.updated_at);
     if (!write('word_search_campaign_games', all)) return;
@@ -224,4 +226,4 @@ function bringEarlier() {
 if (!settings.brought_earlier && (read('word_search_settings', null) || read('word_search_games', null))) bringEarlier();
 
 // Progress made here before accounts were needed.
-if (!isMember() && (games.length > 1 || games[0]?.level || settings.daily_done.length || Object.keys({ ...settings.best_times, ...settings.levels_done }).length)) becomeGuest('');
+if (!isMember() && (games.some((game, i) => game.level || (i && game.finished_at)) || settings.daily_done.length || Object.keys({ ...settings.best_times, ...settings.levels_done }).length)) becomeGuest('');

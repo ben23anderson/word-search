@@ -29,13 +29,25 @@ before(async () => {
 beforeEach(() => env.clearFirestore());
 after(() => env.cleanup());
 
-test('guests can play but not share', async () => {
-  await assertFails(share(guest('gus'), 'gus', 's1', 1));
+test('guests can share without a limit, and play', async () => {
+  const gus = guest('gus'), host = (id, extra) => setDoc(doc(gus, 'shares', id), room('gus', extra));
+  for (let i = 1; i <= 7; i++) await assertSucceeds(host(`g${i}`));
+  await assertFails(setDoc(doc(gus, 'shares/g8'), room('ann')));          // in someone else's name
+  await assertFails(host('g8', { letters: 'CAT' }));
+  await assertFails(share(gus, 'gus', 'g8', 1));                          // counts are for accounts
+  await assertFails(host('g1'));                                          // changing one already shared
+  const batch = writeBatch(gus);
+  batch.set(doc(gus, 'shares/g9'), room('gus'));
+  batch.update(doc(gus, 'shares/g1'), { next_room: 'g9' });
+  await assertSucceeds(batch.commit());
+  await assertFails(updateDoc(doc(guest('pat'), 'shares/g2'), { next_room: 'g9' }));
+
   await assertSucceeds(share(member('ann'), 'ann', 's1', 1));
-  await assertSucceeds(getDoc(doc(guest('gus'), 'shares/s1')));
-  await assertFails(getDocs(collection(guest('gus'), 'shares')));
-  await assertSucceeds(setDoc(doc(guest('gus'), 'shares/s1/players/1'), { uid: 'gus', name: 'Gus' }));
-  await assertSucceeds(setDoc(doc(guest('gus'), 'shares/s1/finds/0'), { seat: '1', from: 0, to: 2, at: serverTimestamp() }));
+  await assertSucceeds(getDoc(doc(gus, 'shares/s1')));
+  await assertFails(getDocs(collection(gus, 'shares')));
+  await assertFails(deleteDoc(doc(gus, 'shares/g3')));
+  await assertSucceeds(setDoc(doc(gus, 'shares/s1/players/1'), { uid: 'gus', name: 'Gus' }));
+  await assertSucceeds(setDoc(doc(gus, 'shares/s1/finds/0'), { seat: '1', from: 0, to: 2, at: serverTimestamp() }));
 });
 
 test('a free account gets five a day', async () => {

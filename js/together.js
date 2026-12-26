@@ -12,7 +12,7 @@ function newRoomId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(20)), n => letters[n % letters.length]).join('');
 }
 
-// Puzzles an account may share each day. firestore.rules enforces the same numbers.
+// Puzzles an account may share each day. Guests have no limit for now. firestore.rules enforces the same.
 const LIMITS = { free: 5, plus: 100, pro: Infinity };
 const DAY = 86400000;
 
@@ -37,22 +37,23 @@ export async function allowance() {
 /**
  * Shares a puzzle, along with any words already found. With last_room, that
  * game's players are sent on to this one. Returns { id, seat, used, limit },
- * or { problem: 'limit', limit }.
+ * or { problem: 'limit', limit }. A guest has nothing counted, so no limit.
  */
 export async function createShare(puzzle, mode, name, preferred_seat, last_room) {
   const cloud = await withTimeout(connectPlayer());
   const { firebase, db, uid } = cloud;
+  const is_guest = cloud.auth.currentUser.isAnonymous;
   const id = newRoomId(), seat = String(Math.max(0, preferred_seat));
   const { title, difficulty, cols, rows, letters } = puzzle;
   const last_doc = last_room && firebase.doc(db, 'shares', last_room.id);
   return withTimeout(firebase.runTransaction(db, async transaction => {
-    const { used, limit, has_account } = await readAllowance(cloud, transaction);
+    const { used, limit, has_account } = is_guest ? { used: 0, limit: Infinity, has_account: true } : await readAllowance(cloud, transaction);
     if (used >= limit) return { problem: 'limit', limit };
     const last_here = last_doc && (await transaction.get(last_doc)).exists();  // it may have been cleaned up
 
     // Listed by email in the console, where the plan can be changed.
     if (!has_account) transaction.set(firebase.doc(db, 'accounts', uid), { plan: 'free', email: cloud.auth.currentUser.email });
-    transaction.set(firebase.doc(db, 'share_counts', uid), { day: firebase.Timestamp.fromMillis(shareDay()), count: used + 1, last_share: id });
+    if (!is_guest) transaction.set(firebase.doc(db, 'share_counts', uid), { day: firebase.Timestamp.fromMillis(shareDay()), count: used + 1, last_share: id });
     transaction.set(firebase.doc(db, 'shares', id), {
       host: uid, mode, title, difficulty, cols, rows, letters,
       words: puzzle.words.map(({ text, letters, from, to }) => ({ text, letters, from, to })),

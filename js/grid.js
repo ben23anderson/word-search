@@ -210,10 +210,16 @@ export function makePuzzle(words, difficulty, directions, { use_all = false, ran
   random = random_source;
   const level = levelFor(difficulty, large);
   const biggest = use_all ? levelFor('expert', large) : level;
-  const ordered = chooseWords(words, level, longestFit(biggest.cols, biggest.rows, directions), use_all);
-  const chosen = pickWords(ordered, use_all ? 40 : level.count, use_all);
+  const longest = longestFit(biggest.cols, biggest.rows, directions);
+  const pick = () => pickWords(chooseWords(words, level, longest, use_all), use_all ? 40 : level.count, use_all);
 
-  let { cols, rows } = level, best = buildGrid(chosen, cols, rows, directions, level.decoys);
+  let { cols, rows } = level, chosen = pick(), best = buildGrid(chosen, cols, rows, directions, level.decoys);
+  // Now and then too many long words are drawn to fit, so draw again.
+  for (let draw = 0; draw < 5 && !use_all && best.placed.length < chosen.length; draw++) {
+    chosen = pick();
+    const next = buildGrid(chosen, cols, rows, directions, level.decoys);
+    if (next.placed.length > best.placed.length) best = next;
+  }
   while (use_all && best.placed.length < chosen.length && cols < biggest.cols) {
     cols++;
     rows = Math.min(rows + 1, biggest.rows);

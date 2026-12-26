@@ -62,15 +62,16 @@ service cloud.firestore {
       match /games/{game} { allow read, write: if hasAccount() && request.auth.uid == uid; }
     }
 
-    // ----- Shared puzzles: started by accounts, played by anyone with the link -----
+    // ----- Shared puzzles: started by anyone, played by anyone with the link -----
     match /shares/{share} {
       allow get: if signedIn();  // the id can't be guessed
       allow list, delete: if hasAccount() && expired(resource.data);
 
-      allow create: if hasAccount()
+      // An account's shares are counted. For now, a guest's are not, and have no limit.
+      allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['host', 'mode', 'title', 'difficulty', 'cols', 'rows', 'letters', 'words', 'created_at', 'started_at', 'next_room'])
         && request.resource.data.host == request.auth.uid
-        && getAfter(/databases/$(database)/documents/share_counts/$(request.auth.uid)).data.last_share == share
+        && (!hasAccount() || getAfter(/databases/$(database)/documents/share_counts/$(request.auth.uid)).data.last_share == share)
         && request.resource.data.mode in ['team', 'race']
         && request.resource.data.title is string && request.resource.data.title.size() <= 400
         && request.resource.data.cols is int && request.resource.data.rows is int
@@ -81,7 +82,7 @@ service cloud.firestore {
         && request.resource.data.started_at == (request.resource.data.mode == 'team' ? request.time : null)
         && request.resource.data.next_room == null;
 
-      // Only the account that shared it can start the race or pick the next puzzle.
+      // Only whoever shared it can start the race or pick the next puzzle.
       allow update: if signedIn() && resource.data.host == request.auth.uid && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['started_at'])
           && resource.data.started_at == null && request.resource.data.started_at == request.time)
