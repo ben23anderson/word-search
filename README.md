@@ -4,8 +4,8 @@ Type any theme and get a word search about it. Built for iPhone, played in the b
 Without an account you can play any theme and join friends. A free Google account saves progress, opens the campaign and shares puzzles.
 
 - **Campaign.** 48 levels in eight sections, easy to expert, listed in `js/levels.js`.
-- **Any theme.** 208,000 themes and 11.9 million word-to-theme tags. Unknown phrases are blended from the parts it knows, and small typos are fixed. A comma-separated list ("Maya, Theo, Grandma") becomes its own puzzle.
-- **Categories.** Hand-picked lists in `js/categories.js`. Add a line there to add one.
+- **Any theme.** 208,000 themes and 11.9 million word-to-theme tags. Unknown phrases are blended from the parts it knows, and small typos are fixed. A comma-separated list ("Maya, Theo, Grandma") becomes its own puzzle, on a bigger grid if the names need it.
+- **Themes to pick from.** 219 hand-picked lists in ten groups, in `js/categories.js`. Add a line there to add one. Disney puzzles have their own red, yellow and black look.
 - **Your highlighter.** Six pens plus any custom color. Switch mid-puzzle; each word keeps the color that found it.
 - **Two-step hints.** The first tap shades the quarter where a word starts; the second circles its first letter.
 - **Daily puzzle.** The date picks the theme and the grid, so everyone gets the same one. Finishing on the day builds a streak.
@@ -13,6 +13,8 @@ Without an account you can play any theme and join friends. A free Google accoun
 - **Playing together.** Up to six phones on one puzzle, as a team or a race. The first to mark a word keeps it.
 - **Sharing.** Send a link to a puzzle, even halfway through. Friends join as guests, and only whoever shared it picks the next one. Shared puzzles last 24 hours; each phone keeps its own copy.
 - **Accounts.** Levels, puzzles, streak and best times are saved to the account, with a copy on the phone for playing offline. Without one, only the current puzzle is kept.
+- **Results.** Send a finished puzzle's result without giving words away, with a link that challenges a friend to beat your time. The puzzle travels in the link, so it doesn't use a daily share.
+- **Larger letters.** A setting that keeps Hard and Expert to ten columns.
 - **Best times** per difficulty, for full puzzles finished alone without hints.
 - **Four difficulties**, and a direction picker to override which ways words run.
 - **Saves.** Unfinished puzzles stay until deleted, along with the last 60 finished ones.

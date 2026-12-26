@@ -43,7 +43,7 @@
     <a class="text_button" href="#map">See all levels</a>
   </section>
   <form id="theme_form">
-    <label for="theme_input">Or play any theme</label>
+    <label for="theme_input" id="theme_label"></label>
     <div class="theme_line">
       <span id="theme_marker" aria-hidden="true"></span>
       <input id="theme_input" type="text" enterkeyhint="go" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="400" aria-describedby="theme_message">
@@ -54,6 +54,9 @@
   </form>
 
   <a id="daily_card" href="#daily"><span><b>Today’s puzzle</b><small id="daily_text"></small></span><span id="daily_streak"></span></a>
+
+  <section id="continue_section" hidden><h2>Keep going</h2><div id="continue_list"></div></section>
+  <p class="note" id="guest_note"><span id="guest_text"></span> <button type="button" id="guest_sign_in" class="text_button"></button></p>
 
   <fieldset class="segments" id="difficulty_picker"><legend>Difficulty</legend></fieldset>
   <fieldset class="segments field" id="players_picker"><legend>Players</legend></fieldset>
@@ -69,9 +72,10 @@
   <div class="field"><h2 id="pens_label">Highlighter</h2><div class="pens" data-setting="color"></div></div>
   <div class="field" id="second_pens"><h2>Player 2</h2><div class="pens" data-setting="color_two"></div></div>
 
-  <section id="continue_section" hidden><h2>Keep going</h2><div id="continue_list"></div></section>
-  <p class="note" id="guest_note"><span id="guest_text"></span> <button type="button" id="guest_sign_in" class="text_button"></button></p>
-  <section id="categories"></section>
+  <section id="themes_section" aria-labelledby="themes_title">
+    <h2 id="themes_title">Pick a theme</h2>
+    <div id="categories"></div>
+  </section>
 </main>
 
 <!-- Every level -->
@@ -103,6 +107,7 @@
 <!-- Finished -->
 <dialog id="finished_sheet" aria-labelledby="finished_title">
   <h2 id="finished_title"></h2>
+  <div id="finished_marks" aria-hidden="true"></div>
   <p id="finished_text"></p>
   <p id="finished_best"></p>
   <button id="again_button" class="primary">Another one like this</button>
@@ -132,6 +137,13 @@
   <button id="share_cancel" class="secondary">Not now</button>
 </dialog>
 
+<!-- A friend's time to beat -->
+<dialog id="challenge_sheet" aria-labelledby="challenge_title">
+  <h2 id="challenge_title"></h2>
+  <p class="note" id="challenge_text"></p>
+  <button id="challenge_button" class="primary">Start</button>
+</dialog>
+
 <!-- Opening someone's link -->
 <dialog id="join_sheet" aria-labelledby="join_title">
   <h2 id="join_title">Play together</h2>
@@ -157,6 +169,8 @@
   <h3>While playing</h3>
   </div>
   <label class="switch"><span>Show the timer</span><input type="checkbox" id="show_timer"></label>
+  <label class="switch"><span>Larger letters</span><input type="checkbox" id="large_letters" aria-describedby="large_note"></label>
+  <p class="note" id="large_note"></p>
   <label class="switch"><span>Sounds</span><input type="checkbox" id="sounds"></label>
   <fieldset class="segments" id="look_picker"><legend>Look</legend></fieldset>
 

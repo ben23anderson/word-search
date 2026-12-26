@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { DIFFICULTIES, DIRECTIONS, cellsBetween, lettersOf, makePuzzle } from '../js/grid.js';
+import { DIFFICULTIES, DIRECTIONS, cellsBetween, lettersOf, levelFor, makePuzzle } from '../js/grid.js';
 import { curated_themes } from '../js/categories.js';
 import { dailyTheme, makeDaily, streak, today } from '../js/daily.js';
-import { packPuzzle, unpackPuzzle } from '../js/share.js';
+import { packPuzzle, resultSquares, unpackPuzzle } from '../js/share.js';
 import { findTheme, ownWords } from '../js/themes.js';
 
 globalThis.fetch = async path => {
@@ -31,6 +31,10 @@ test('every category makes a full puzzle at every difficulty', () => {
       const puzzle = makePuzzle(theme.words.map(text => ({ text })), name, level.directions);
       check(puzzle, level.directions);
       assert.equal(puzzle.words.length, level.count, `${theme.name}, ${name}`);
+      const large = makePuzzle(theme.words.map(text => ({ text })), name, level.directions, { large: true });
+      check(large, level.directions);
+      assert.equal(large.words.length, levelFor(name, true).count, `${theme.name}, ${name}, large`);
+      assert.ok(large.cols <= 10);
     }
   }
 });
@@ -60,7 +64,7 @@ test('typed themes find words, blend phrases and forgive typos', async () => {
 
 test('a comma-separated list becomes the puzzle', () => {
   const words = ownWords('Maya, Theo, Grandma Jo, Zoë');
-  const puzzle = makePuzzle(words, 'easy', ['e', 's'], true);
+  const puzzle = makePuzzle(words, 'easy', ['e', 's'], { use_all: true });
   assert.equal(puzzle.words.length, 4);
   assert.equal(ownWords('rock, paper'), null);
 });
@@ -86,7 +90,7 @@ test('streaks count days in a row, across months, and wait for today', () => {
 });
 
 test('a shared link carries the whole puzzle, and broken links are refused', () => {
-  const puzzle = makePuzzle(ownWords('Zoë, Grandma Jo, Théo 🎉'), 'easy', ['e', 's'], true);
+  const puzzle = makePuzzle(ownWords('Zoë, Grandma Jo, Théo 🎉'), 'easy', ['e', 's'], { use_all: true });
   const game = { title: 'Family & <friends> 🎉', difficulty: 'easy', ...puzzle };
   game.words[0].found = '#ffd93b';
   const opened = unpackPuzzle(packPuzzle(game));
@@ -101,4 +105,49 @@ test('a shared link carries the whole puzzle, and broken links are refused', () 
     pack([1, 'x', 'constructor', 3, 3, 'CATAAAAAA', words]), pack([1, 'x', 'easy', 3, 1e9, 'CAT', words]), pack([1, 'x', 'easy', 3, 3, 'CATAAAAAA', [['CAT', 0, 99]]])]) {
     assert.equal(unpackPuzzle(bad), null);
   }
+});
+
+test('each word appears once, and no crude word appears by chance', () => {
+  const crude = 'SHPX FUVG PHAG GJNG PBPX QVPX CVFF NEFR'.replace(/[A-Z]/g, c => String.fromCharCode((c.charCodeAt(0) - 52) % 26 + 65)).split(' ');
+  for (const theme of curated_themes) {
+    for (const [name, level] of Object.entries(DIFFICULTIES)) {
+      const { cols, rows, letters, words } = makePuzzle(theme.words.map(text => ({ text })), name, level.directions);
+      const homes = words.map(word => cellsBetween(word.from, word.to, cols));
+      const count = text => {
+        let seen = 0;
+        for (let cell = 0; cell < letters.length; cell++) {
+          for (const { dx, dy } of Object.values(DIRECTIONS)) {
+            const x = cell % cols + dx * (text.length - 1), y = Math.floor(cell / cols) + dy * (text.length - 1);
+            if (x < 0 || x >= cols || y < 0 || y >= rows) continue;
+            const cells = cellsBetween(cell, y * cols + x, cols);
+            if (cells.map(at => letters[at]).join('') === text && !homes.some(home => cells.every(at => home.includes(at)))) seen++;
+          }
+        }
+        return seen;
+      };
+      for (const text of [...crude, ...words.map(word => word.letters)]) assert.equal(count(text), 0, `${theme.name}, ${name}: ${text}`);
+    }
+  }
+});
+
+test('a family list keeps every name, and says which could not fit', () => {
+  const names = 'Maya, Theo, Grandma Jo, Ann, Anna, Jo, Christopher, Elizabeth, Sam, Olivia, Benjamin, Zo\u00eb';
+  for (const large of [false, true]) {
+    const puzzle = makePuzzle(ownWords(names), 'easy', ['e', 's'], { use_all: true, large });
+    check(puzzle, ['e', 's']);
+    assert.equal(puzzle.words.length, 12);
+    assert.deepEqual(puzzle.left_out, []);
+  }
+  const { left_out } = makePuzzle(ownWords('Maya, Theo, Sam, \u5c0f\u660e, Bartholomew Montgomery'), 'easy', ['e', 's'], { use_all: true });
+  assert.deepEqual(left_out, ['\u5c0f\u660e', 'Bartholomew Montgomery']);
+});
+
+test('a result carries a time to beat and gives no words away', () => {
+  const game = { title: 'Cats', difficulty: 'easy', ...makePuzzle(ownWords('tabby, kitten, purr'), 'easy', ['e', 's'], { use_all: true }) };
+  assert.deepEqual(unpackPuzzle(packPuzzle(game, { name: 'Maya', seconds: 161, hints: 1 })).rival, { name: 'Maya', seconds: 161, hints: 1 });
+  assert.equal(unpackPuzzle(packPuzzle(game)).rival, undefined);
+  for (const bad of [{ name: 'x'.repeat(13), seconds: 5, hints: 0 }, { name: 'x', seconds: -5, hints: 0 }, { name: 'x', seconds: 5, hints: '<b>' }]) assert.equal(unpackPuzzle(packPuzzle(game, bad)).rival, undefined);
+  game.words.forEach((word, i) => Object.assign(word, { found: ['#e0202b', '#ffd21f', '#1a1a1a'][i], found_order: 3 - i }));
+  game.words[1].hinted = true;
+  assert.equal(resultSquares(game), '\u2b1b\u{1f4a1}\u{1f7e5}');
 });

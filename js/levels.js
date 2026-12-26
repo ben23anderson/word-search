@@ -1,16 +1,8 @@
 // The campaign: a trip that starts at home and ends among the stars.
-// Each section has six levels, and each level its own theme. A theme is a name
-// from js/categories.js, or one of the lists here.
+// Each section has six levels, and each level its own theme from js/categories.js.
 import { curated_themes } from './categories.js';
 import { DIFFICULTIES, makePuzzle } from './grid.js';
 import { seededRandom } from './daily.js';
-
-const EXTRA_THEMES = {
-  'Night sky': 'moon, stars, comet, meteor, twilight, midnight, planet, eclipse, telescope, aurora, constellation, crescent, satellite, owl, darkness, dusk, galaxy, moonlight, venus, wishing star, dawn, lantern, horizon, shadow',
-  'Rockets': 'launch pad, countdown, booster, engine, capsule, astronaut, orbit, fuel, blastoff, thruster, payload, parachute, cockpit, gravity, mission, helmet, liftoff, nozzle, docking, crew, flight, landing, shuttle, module',
-  'Constellations': 'orion, gemini, leo, taurus, scorpius, draco, pegasus, cygnus, aquila, lyra, virgo, aries, pisces, cancer, libra, aquarius, andromeda, cassiopeia, perseus, hercules, phoenix, hydra, sagittarius, capricornus',
-  'Moon landing': 'apollo, eagle, crater, footprint, flag, lunar, module, astronaut, houston, rover, dust, helmet, spacesuit, orbit, tranquility, armstrong, aldrin, collins, rocket, gravity, mission, television, splashdown, ladder',
-};
 
 const E = 'easy', M = 'medium', H = 'hard', X = 'expert';
 export const sections = [
@@ -31,10 +23,10 @@ export const levels = sections.flatMap(section => section.levels.map(([theme, di
 /** The first two levels run across only, so anyone can find their feet. */
 const directionsFor = level => level.number <= 2 ? ['e'] : DIFFICULTIES[level.difficulty].directions;
 
-/** Makes a level's puzzle. It is the same for everyone, every time. */
-export function makeLevel(number) {
+/** Makes a level's puzzle: the same for everyone, every time, in each letter size. */
+export function makeLevel(number, large = false) {
   const level = levels[number - 1];
-  const words = EXTRA_THEMES[level.theme]?.split(', ') ?? curated_themes.find(theme => theme.name === level.theme).words;
-  const puzzle = makePuzzle(words.map(text => ({ text })), level.difficulty, directionsFor(level), false, seededRandom(number * 7919));
+  const words = curated_themes.find(theme => theme.name === level.theme).words;
+  const puzzle = makePuzzle(words.map(text => ({ text })), level.difficulty, directionsFor(level), { random_source: seededRandom(number * 7919), large });
   return { title: level.theme, difficulty: level.difficulty, level: number, ...puzzle };
 }

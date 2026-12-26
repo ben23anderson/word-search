@@ -11,6 +11,7 @@ test('every campaign level makes a full puzzle, the same each time, and never ge
     const puzzle = makeLevel(level.number);
     assert.equal(puzzle.words.length, DIFFICULTIES[level.difficulty].count, `level ${level.number}, ${level.theme}`);
     assert.deepEqual(makeLevel(level.number), puzzle);
+    assert.ok(makeLevel(level.number, true).cols <= 10);
     if (i) assert.ok(order.indexOf(level.difficulty) >= order.indexOf(levels[i - 1].difficulty));
   });
 });

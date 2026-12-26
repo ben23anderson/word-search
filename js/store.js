@@ -35,6 +35,8 @@ export const settings = {
   color_two: '#6fd0ff',
   show_timer: true,
   sounds: true,
+  large_letters: false,
+  open_group: 'Disney',  // the theme list left open on the home page
   look: 'auto',
   best_times: {},  // seconds, by difficulty
   together_mode: 'team',

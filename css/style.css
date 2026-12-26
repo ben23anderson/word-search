@@ -90,10 +90,20 @@ section { margin-top: 34px; }
 .saved .track { display: block; height: 7px; margin-top: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .saved .track i { display: block; height: 100%; border-radius: 4px; background: var(--pen); }
 .saved .text_button { margin-left: 14px; color: var(--soft); font-size: .9rem; }
-.group { margin-bottom: 26px; }
-.group div { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; margin-top: 4px; }
-.group button { min-height: 46px; padding: 0; text-align: left; border-bottom: 1px solid var(--line); }
-/* A finished category stays highlighted in the color that finished it. */
+#themes_section { margin-top: 30px; }
+#themes_title { font-size: 1.35rem; margin-bottom: 6px; }
+.group { border-top: 1.5px solid var(--line); scroll-margin-top: env(safe-area-inset-top); }
+.group summary { display: flex; align-items: center; gap: 10px; min-height: 58px; list-style: none; cursor: pointer; }
+.group summary::-webkit-details-marker { display: none; }
+.group summary b { font-size: 1.1rem; }
+.group summary small { flex: 1; text-align: right; color: var(--soft); font-size: .92rem; }
+.group summary::after { content: ""; width: 9px; height: 9px; margin: -5px 6px 0 2px; border: solid var(--ink); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.group[open] summary::after { margin-top: 5px; transform: rotate(225deg); }
+.group h3 { margin: 18px 0 2px; font-size: 1rem; }
+.group div { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.group div:last-child { margin-bottom: 20px; }
+.group div button { min-height: 46px; padding: 0; text-align: left; border-bottom: 1px solid var(--line); line-height: 1.25; }
+.disney_group summary b::after { content: ""; display: block; height: 5px; margin-top: 2px; border-radius: 9px; background: linear-gradient(90deg, #e0202b 34%, #ffd21f 34% 67%, #1a1a1a 67%); }
 .group .done { padding: 2px 7px; margin-left: -7px; border-radius: 6px 3px 7px 3px; background: var(--swatch); color: var(--swatch_ink); }
 
 /* ----- Puzzle: fits one phone screen, no page scrolling ----- */
@@ -226,3 +236,26 @@ dialog h3 { margin: 26px 0 8px; font-size: 1.05rem; }
 .no_name .name_field, .limit .name_field, .limit #share_sign_in, .limit #share_message { display: none; }
 #share_message { min-height: 1.4em; margin: 10px 0; color: var(--soft); font-size: .95rem; }
 @media (prefers-reduced-motion: reduce) { .levels i { transition: none; } }
+
+/* ----- Results and challenges ----- */
+#finished_marks { display: flex; gap: 4px; margin-top: 14px; }
+#finished_marks:empty { display: none; }
+#finished_marks i { flex: 1; height: 16px; border-radius: 6px 3px 7px 3px; background: var(--swatch); }
+#finished_marks .hinted { background: none; box-shadow: inset 0 0 0 2.5px var(--swatch); }
+#challenge_text { margin: 8px 0 20px; font-size: 1.05rem; }
+
+/* ----- Larger letters ----- */
+.large_letters #board text { font-size: 72px; }
+
+/* ----- Disney puzzles: red, yellow and black ----- */
+.disney #play { --paper: #fffaf0; --sheet: #fff; --ink: #1a1a1a; --soft: #5c4a3a; --line: #ecdcb8; color: var(--ink); }
+.disney body { background: #fffaf0; }
+.disney #play .bar { --ink: #fff; --soft: #fff3c4; --paper: #c8161f; margin: calc(-1 * env(safe-area-inset-top)) -10px 8px; padding: env(safe-area-inset-top) 18px 0; color: #fff; background: #c8161f; border-bottom: 5px solid #ffd21f; }
+.disney .pen i { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
+.disney[data-look=dark] #play { --paper: #6e1319; --sheet: #82202a; --ink: #fff6dc; --soft: #f3d3c4; --line: #a04a50; }
+.disney[data-look=dark] body { background: #6e1319; }
+@media (prefers-color-scheme: dark) {
+  .disney:not([data-look=light]) #play { --paper: #6e1319; --sheet: #82202a; --ink: #fff6dc; --soft: #f3d3c4; --line: #a04a50; }
+  .disney:not([data-look=light]) #play .bar { --ink: #fff; --soft: #fff3c4; --paper: #c8161f; }
+  .disney:not([data-look=light]) body { background: #6e1319; }
+}

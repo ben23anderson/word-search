@@ -31,7 +31,7 @@ export function dailyTheme(day) {
 export function makeDaily(day) {
   const theme = dailyTheme(day);
   const words = theme.words.map(text => ({ text }));
-  return { title: theme.name, difficulty: 'medium', ...makePuzzle(words, 'medium', DIFFICULTIES.medium.directions, false, seededRandom(dayNumber(day))) };
+  return { title: theme.name, difficulty: 'medium', ...makePuzzle(words, 'medium', DIFFICULTIES.medium.directions, { random_source: seededRandom(dayNumber(day)) }) };
 }
 
 /** Days in a row up to today. Today not being done yet doesn't break it. */
