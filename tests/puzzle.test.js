@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DIFFICULTIES, DIRECTIONS, cellsBetween, lettersOf, makePuzzle } from '../js/grid.js';
 import { curated_themes } from '../js/categories.js';
+import { dailyTheme, makeDaily, streak, today } from '../js/daily.js';
+import { packPuzzle, unpackPuzzle } from '../js/share.js';
 import { findTheme, ownWords } from '../js/themes.js';
 
 globalThis.fetch = async path => {
@@ -61,4 +63,42 @@ test('a comma-separated list becomes the puzzle', () => {
   const puzzle = makePuzzle(words, 'easy', ['e', 's'], true);
   assert.equal(puzzle.words.length, 4);
   assert.equal(ownWords('rock, paper'), null);
+});
+
+test('the daily puzzle repeats for a day, changes the next, and visits every theme', () => {
+  const day = number => new Date(Date.UTC(2026, 11, 26 + number)).toISOString().slice(0, 10);
+  assert.deepEqual(makeDaily(day(0)), makeDaily(day(0)));
+  assert.notEqual(makeDaily(day(0)).letters, makeDaily(day(1)).letters);
+  assert.equal(new Set(curated_themes.map((_, i) => dailyTheme(day(i)).name)).size, curated_themes.length);
+  for (let i = 0; i < curated_themes.length; i++) {
+    const puzzle = makeDaily(day(i));
+    check(puzzle, DIFFICULTIES.medium.directions);
+    assert.equal(puzzle.words.length, DIFFICULTIES.medium.count);
+  }
+  assert.equal(today(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+});
+
+test('streaks count days in a row, across months, and wait for today', () => {
+  assert.equal(streak([], '2026-03-01'), 0);
+  assert.equal(streak(['2026-02-27', '2026-02-28', '2026-03-01'], '2026-03-01'), 3);
+  assert.equal(streak(['2026-02-27', '2026-02-28'], '2026-03-01'), 2);
+  assert.equal(streak(['2026-02-26', '2026-02-27'], '2026-03-01'), 0);
+});
+
+test('a shared link carries the whole puzzle, and broken links are refused', () => {
+  const puzzle = makePuzzle(ownWords('Zoë, Grandma Jo, Théo 🎉'), 'easy', ['e', 's'], true);
+  const game = { title: 'Family & <friends> 🎉', difficulty: 'easy', ...puzzle };
+  game.words[0].found = '#ffd93b';
+  const opened = unpackPuzzle(packPuzzle(game));
+  assert.equal(opened.title, game.title);
+  assert.equal(opened.letters, game.letters);
+  assert.deepEqual(opened.words.map(word => word.text), game.words.map(word => word.text));
+  assert.ok(opened.words.every(word => word.found === null));
+  const pack = value => btoa(JSON.stringify(value));
+  const words = [['CAT', 0, 2]];
+  assert.ok(unpackPuzzle(pack([1, 'x', 'easy', 3, 3, 'CATAAAAAA', words])));
+  for (const bad of ['', '%%%', packPuzzle(game).slice(0, 80), pack(null), pack([1, 'x', 'easy', 3, 3, 'CATAAAAAA', [['DOG', 0, 2]]]),
+    pack([1, 'x', 'constructor', 3, 3, 'CATAAAAAA', words]), pack([1, 'x', 'easy', 3, 1e9, 'CAT', words]), pack([1, 'x', 'easy', 3, 3, 'CATAAAAAA', [['CAT', 0, 99]]])]) {
+    assert.equal(unpackPuzzle(bad), null);
+  }
 });

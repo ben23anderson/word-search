@@ -2,6 +2,9 @@
 import { groups, curated_themes } from './categories.js';
 import { DIFFICULTIES, DIRECTIONS, cellsBetween, makePuzzle } from './grid.js';
 import { SHARDS, findTheme, ownWords } from './themes.js';
+import { dailyTheme, makeDaily, streak, today } from './daily.js';
+import { packPuzzle, unpackPuzzle } from './share.js';
+import { playFinished, playFound, playSwipe, wakeSound } from './sound.js';
 import * as store from './store.js';
 
 const { settings } = store;
@@ -14,6 +17,7 @@ let game = null;        // the puzzle on screen
 let trace = null;       // cells under the finger
 let first_cell = null;  // first letter, when tapping instead of dragging
 let cursor = null;      // keyboard position
+let turn = null;        // in a race, the player who buzzed in: 0 or 1
 let hint = null;        // { word, step }: step 1 shades a quarter, step 2 circles a letter
 
 // ----- Small helpers -----
@@ -46,58 +50,97 @@ function clock(seconds) {
 /** @private */
 const foundCount = saved => saved.words.filter(word => word.found).length;
 
+/** @private How many words each player has found. */
+const scores = saved => saved.players.map((_, player) => saved.words.filter(word => word.found_by === player).length);
+
+/** @private The color a new mark will use. */
+const penColor = () => game?.players ? game.players[turn]?.color ?? settings.color : settings.color;
+
 /** @private The directions the next puzzle will use. */
 const activeDirections = () => settings.directions ?? DIFFICULTIES[settings.difficulty].directions;
 
 // ----- Highlighter -----
 
-/** @private Applies the chosen color and redraws every pen tray. */
+/** @private */
+function setPenColor(color) {
+  document.documentElement.style.setProperty('--pen', color);
+  document.documentElement.style.setProperty('--pen_ink', inkOn(color));
+}
+
+/** @private Applies the chosen colors and redraws every pen tray. */
 function drawPens() {
-  document.documentElement.style.setProperty('--pen', settings.color);
-  document.documentElement.style.setProperty('--pen_ink', inkOn(settings.color));
+  setPenColor(penColor());
   for (const tray of document.querySelectorAll('.pens')) {
+    const key = tray.dataset.setting;
     const pens = [...PENS, ...settings.custom_colors].map((color, i) => {
-      const pen = make('button', { type: 'button', className: 'pen', onclick: () => choosePen(color) }, make('i'));
+      const pen = make('button', { type: 'button', className: 'pen', onclick: () => choosePen(key, color) }, make('i'));
       pen.style.setProperty('--swatch', color);
-      pen.ariaPressed = String(color === settings.color);
+      pen.ariaPressed = String(color === settings[key]);
       pen.ariaLabel = ['Yellow', 'Green', 'Blue', 'Pink', 'Orange', 'Purple'][i] ?? `Your color ${color}`;
       return pen;
     });
-    const picker = make('input', { type: 'color', value: settings.color, ariaLabel: 'Choose any color' });
+    const picker = make('input', { type: 'color', value: settings[key], ariaLabel: 'Choose any color' });
     picker.onchange = () => {
       if (!PENS.includes(picker.value)) settings.custom_colors = [...new Set([picker.value, ...settings.custom_colors])].slice(0, 2);
-      choosePen(picker.value);
+      choosePen(key, picker.value);
     };
     tray.replaceChildren(...pens, make('label', { className: 'pen pen_custom' }, make('i'), picker));
   }
 }
 
-/** @private */
-function choosePen(color) {
-  settings.color = color;
+/** @private Two players never share a color: taking the other's swaps them. */
+function choosePen(key, color) {
+  const other = key === 'color' ? 'color_two' : 'color';
+  if (settings[other] === color) settings[other] = settings[key];
+  settings[key] = color;
   store.saveSettings();
   drawPens();
+}
+
+/** @private Fills a row of choices, such as Easy to Expert, tied to one setting. */
+function drawSegments(id, key, choices, changed = () => {}) {
+  const picker = $(id);
+  picker.querySelectorAll('label').forEach(label => label.remove());
+  for (const [value, text] of choices) {
+    const input = make('input', { type: 'radio', name: id, checked: value === settings[key] });
+    input.onchange = () => { settings[key] = value; store.saveSettings(); changed(); };
+    picker.append(make('label', {}, input, make('span', { textContent: text })));
+  }
+}
+
+/** @private */
+function drawPlayers() {
+  const race = settings.players === 2;
+  $('race_note').hidden = $('second_pens').hidden = !race;
+  $('pens_label').textContent = race ? 'Player 1' : 'Highlighter';
+}
+
+/** @private Applies the light or dark choice, including the phone's status bar. */
+function applyLook() {
+  document.documentElement.dataset.look = settings.look;
+  const paper = { light: '#f7f9fb', dark: '#12181f' };
+  document.querySelectorAll('meta[name=theme-color]').forEach((meta, i) => { meta.content = paper[settings.look] ?? Object.values(paper)[i]; });
 }
 
 // ----- Home -----
 
 /** @private */
 function drawHome() {
-  // Difficulty
-  const picker = $('difficulty_picker');
-  picker.querySelectorAll('label').forEach(label => label.remove());
-  for (const [key, level] of Object.entries(DIFFICULTIES)) {
-    const input = make('input', { type: 'radio', name: 'difficulty', value: key, checked: key === settings.difficulty });
-    input.onchange = () => { settings.difficulty = key; store.saveSettings(); };
-    picker.append(make('label', {}, input, make('span', { textContent: level.label })));
-  }
+  drawSegments('difficulty_picker', 'difficulty', Object.entries(DIFFICULTIES).map(([key, level]) => [key, level.label]));
+  drawSegments('players_picker', 'players', [[1, 'One'], [2, 'Two']], drawPlayers);
+  drawPlayers();
+
+  // Today's puzzle
+  const day = today(), daily = store.games.find(saved => saved.id === `daily-${day}`), days = streak(settings.daily_done, day);
+  $('daily_text').textContent = `${dailyTheme(day).name}${daily ? `, ${daily.finished_at ? 'finished' : `${foundCount(daily)} of ${daily.words.length} found`}` : ''}`;
+  $('daily_streak').textContent = days ? `${days} day${days > 1 ? 's' : ''} in a row` : '';
 
   // Themes typed before
   $('recent_themes').replaceChildren(...settings.recent_themes.map(theme =>
     make('button', { type: 'button', textContent: theme, onclick: () => { setThemeText(theme); startTyped(); } })));
 
   // Unfinished puzzles
-  const open_games = store.games.filter(saved => !saved.finished_at);
+  const open_games = store.games.filter(saved => !saved.finished_at && saved.id !== `daily-${day}`);
   $('continue_section').hidden = !open_games.length;
   $('continue_list').replaceChildren(...open_games.map(saved => {
     const bar = make('i');
@@ -107,7 +150,7 @@ function drawHome() {
     return make('div', { className: 'saved' },
       make('a', { href: `#puzzle/${saved.id}` },
         make('b', { textContent: saved.title }),
-        make('small', { textContent: `${DIFFICULTIES[saved.difficulty].label}, ${foundCount(saved)} of ${saved.words.length} found` }),
+        make('small', { textContent: `${DIFFICULTIES[saved.difficulty].label}${saved.players ? ', two players' : ''}, ${foundCount(saved)} of ${saved.words.length} found` }),
         make('span', { className: 'track' }, bar)),
       remove);
   }));
@@ -165,18 +208,21 @@ async function start(text) {
 
   const typed_name = text.toLowerCase().trim();
   const blended = found.matched.length > 1 || (found.matched[0] && !typed_name.startsWith(found.matched[0].toLowerCase().slice(0, 4)));
-  const new_game = {
+  location.hash = `puzzle/${addGame({
     id: Date.now().toString(36),
     title: text,
     note: blended ? `Words about ${found.matched.join(' + ')}` : '',
     difficulty: settings.difficulty,
-    seconds: 0,
-    hints: 0,
+    ...settings.players === 2 && { players: [{ color: settings.color }, { color: settings.color_two }] },
     ...puzzle,
-  };
-  store.saveGame(new_game);
+  })}`;
+}
+
+/** @private Saves a new puzzle, or finds it if it was already started. Returns its id. */
+function addGame(new_game) {
+  if (!store.games.some(saved => saved.id === new_game.id)) store.saveGame({ note: '', seconds: 0, hints: 0, ...new_game });
   navigator.storage?.persist?.();
-  location.hash = `puzzle/${new_game.id}`;
+  return new_game.id;
 }
 
 // ----- Play -----
@@ -199,18 +245,20 @@ function drawBoard() {
 function drawStrokes(fresh_word) {
   const { cols } = game;
   const inks = {};
+  let order = 0;
   const stroke = (from, to, color, class_name = '') => {
     for (const cell of cellsBetween(from, to, cols)) inks[cell] = inkOn(color);
     // The tiny offset lets a single letter show as a round dot in Safari.
     const ends = { x1: from % cols + .5, y1: Math.floor(from / cols) + .5, x2: to % cols + .501, y2: Math.floor(to / cols) + .5 };
     // A paper-colored edge keeps crossing words apart when they share a color.
-    return [makeSvg('line', { ...ends, class: 'edge' }), makeSvg('line', { ...ends, stroke: color, class: class_name })];
+    return [makeSvg('line', { ...ends, class: 'edge' }), makeSvg('line', { ...ends, stroke: color, class: class_name, style: `--order: ${order++}` })];
   };
   const strokes = game.words.filter(word => word.found).flatMap(word => stroke(word.marked_from, word.marked_to, word.found, word === fresh_word ? 'fresh' : ''));
-  if (trace) strokes.push(...stroke(trace[0], trace.at(-1), settings.color));
-  else if (first_cell !== null) strokes.push(...stroke(first_cell, first_cell, settings.color));
+  if (trace) strokes.push(...stroke(trace[0], trace.at(-1), penColor()));
+  else if (first_cell !== null) strokes.push(...stroke(first_cell, first_cell, penColor()));
   $('strokes').replaceChildren(...strokes);
-  [...$('letters').children].forEach((text, cell) => { text.style.fill = inks[cell] ?? ''; });
+  [...$('letters').children].forEach((text, cell) => { text.style.fill = inks[cell] ?? ''; text.classList.toggle('used', cell in inks); });
+  $('board').classList.toggle('finished', Boolean(game.finished_at));
 
   $('play').classList.toggle('tracing', Boolean(trace));
   if (trace) $('trace').replaceChildren(make('span', { textContent: trace.map(cell => game.letters[cell]).join('') }));
@@ -232,6 +280,7 @@ function drawWords() {
 
 /** @private */
 function drawStatus() {
+  if (game.players) drawRace();
   $('hint_button').textContent = hint?.step === 1 ? 'Show me' : 'Hint';
   if (hint) {
     $('play_status').textContent = hint.step === 1 ? `${hint.word.text}: starts ${quarterOf(hint.word.from).name}` : `${hint.word.text}: starts at the circle`;
@@ -242,23 +291,83 @@ function drawStatus() {
   $('play_status').textContent = game.note && game.seconds < 5 && !foundCount(game) ? game.note : `${foundCount(game)} of ${game.words.length}${time}`;
 }
 
+/** @private The two player buttons, each with a score. */
+function drawRace() {
+  setPenColor(penColor());
+  const totals = scores(game);
+  $('race_bar').replaceChildren(...game.players.map(({ color }, player) => {
+    const button = make('button', { type: 'button', disabled: Boolean(game.finished_at) },
+      make('span', { textContent: `Player ${player + 1}` }), make('b', { textContent: totals[player] }));
+    button.style.setProperty('--swatch', color);
+    button.style.setProperty('--swatch_ink', inkOn(color));
+    button.ariaPressed = String(player === turn);
+    button.onclick = () => {
+      if (trace) return;  // no stealing a word while it is being marked
+      turn = player;
+      first_cell = null;
+      drawStrokes();
+      drawStatus();
+    };
+    return button;
+  }));
+}
+
+/** @private In a race, someone must buzz in first. */
+function canMark() {
+  if (!game.players || turn !== null) return true;
+  $('play_status').textContent = $('announce').textContent = 'Tap your color first';
+  $('race_bar').classList.remove('nudge');
+  $('race_bar').getBoundingClientRect();  // lets the nudge play again
+  $('race_bar').classList.add('nudge');
+  return false;
+}
+
 /** @private Checks the marked letters, in either reading direction. */
 function mark(cells) {
   const forward = cells.map(cell => game.letters[cell]).join('');
   const backward = [...forward].reverse().join('');
   const word = game.words.find(item => !item.found && (item.letters === forward || item.letters === backward));
   if (word) {
-    Object.assign(word, { found: settings.color, marked_from: cells[0], marked_to: cells.at(-1) });
+    Object.assign(word, { found: penColor(), marked_from: cells[0], marked_to: cells.at(-1), ...game.players && { found_by: turn } });
+    turn = null;
     if (word === hint?.word) hint = null;
     drawMarks();
     $('announce').textContent = `Found ${word.text}`;
-    if (game.words.every(item => item.found)) game.finished_at = Date.now();
+    playFound(foundCount(game) / game.words.length);
+    if (foundCount(game) === game.words.length) finishGame();
     if (!store.saveGame(game)) $('announce').textContent = 'This device is not allowing saves.';
     drawWords();
     drawStatus();
   }
   drawStrokes(word);
-  if (word && game.finished_at) setTimeout(showFinished, 600);
+  if (word && game.finished_at) celebrate();
+}
+
+/** @private Records the finish: daily streak and best time. */
+function finishGame() {
+  game.finished_at = Date.now();
+  $('hint_button').disabled = true;
+  if (game.id === `daily-${today()}`) settings.daily_done = [...new Set([...settings.daily_done, today()])];
+
+  // A best time means a full puzzle, alone, with no hints.
+  const fair = !game.players && !game.hints && game.words.length === DIFFICULTIES[game.difficulty].count;
+  const best = settings.best_times[game.difficulty];
+  if (fair && (best === undefined || game.seconds < best)) {
+    settings.best_times = { ...settings.best_times, [game.difficulty]: game.seconds };
+    game.new_best = true;
+  }
+  store.saveSettings();
+}
+
+/** @private Lights up every word in turn, then shows the panel. */
+function celebrate() {
+  const finished = game, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  playFinished();
+  $('board').classList.toggle('celebrating', !still);
+  setTimeout(() => {
+    $('board').classList.remove('celebrating');
+    if (game === finished) showFinished();
+  }, still ? 500 : game.words.length * 75 + 900);
 }
 
 /** @private The cell under a finger, held to the edges of the grid. */
@@ -282,6 +391,7 @@ function snap(from, x, y) {
 
 /** @private Tapping: the first tap sets one end, the second tap the other. */
 function tapCell(cell) {
+  if (!canMark()) return;
   const line = first_cell !== null && first_cell !== cell && cellsBetween(first_cell, cell, game.cols);
   first_cell = line || first_cell === cell ? null : cell;
   if (line) mark(line);
@@ -296,7 +406,7 @@ function listenToBoard() {
   board.addEventListener('pointerdown', event => {
     if (!game || game.finished_at || !event.isPrimary) return;
     const { inside, x, y } = cellAt(event);
-    if (!inside) return;
+    if (!inside || !canMark()) return;
     board.setPointerCapture(event.pointerId);
     trace = [y * game.cols + x];
     cursor = null;
@@ -309,6 +419,7 @@ function listenToBoard() {
     const line = snap(trace[0], x, y);
     if (line.at(-1) === trace.at(-1)) return;
     trace = line;
+    playSwipe();
     drawStrokes();
   });
   board.addEventListener('pointerup', event => {
@@ -382,8 +493,23 @@ function showFinished() {
   if (!game?.finished_at) return;
   const hints = game.hints ? ` with ${game.hints} hint${game.hints > 1 ? 's' : ''}` : '';
   const time = settings.show_timer ? ` in ${clock(game.seconds)}` : '';
-  $('finished_title').textContent = 'Every word found';
-  $('finished_text').textContent = `${game.title}, ${DIFFICULTIES[game.difficulty].label.toLowerCase()}: ${game.words.length} words${time}${hints}.`;
+  const level = DIFFICULTIES[game.difficulty].label;
+  let title = 'Every word found', color = game.words.at(-1).found, best = '';
+  if (game.players) {
+    const [one, two] = scores(game);
+    title = one === two ? `A tie, ${one} each` : `Player ${one > two ? 1 : 2} wins, ${Math.max(one, two)} to ${Math.min(one, two)}`;
+    if (one !== two) color = game.players[one > two ? 0 : 1].color;
+  } else if (settings.show_timer && game.new_best) {
+    best = `Your best ${level} time yet.`;
+  } else if (settings.show_timer && settings.best_times[game.difficulty] !== undefined) {
+    best = `Your best ${level} time is ${clock(settings.best_times[game.difficulty])}.`;
+  }
+  const days = streak(settings.daily_done, today());
+  if (game.id === `daily-${today()}` && days > 1) best = `${days} daily puzzles in a row. ${best}`;
+  setPenColor(color);
+  $('finished_title').textContent = title;
+  $('finished_best').textContent = best;
+  $('finished_text').textContent = `${game.title}, ${level.toLowerCase()}: ${game.words.length} words${time}${hints}.`;
   $('harder_button').hidden = game.difficulty === 'expert';
   if (!$('finished_sheet').open) $('finished_sheet').showModal();
 }
@@ -395,12 +521,27 @@ async function playAgain(difficulty) {
   $('finished_text').textContent = await start(game.title) ?? '';
 }
 
+/** @private Opens the phone's share sheet, or copies the link where there isn't one. */
+async function sharePuzzle(button) {
+  const url = `${location.href.split('#')[0]}#shared/${packPuzzle(game)}`;
+  try {
+    if (navigator.share) return await navigator.share({ title: `Word search: ${game.title}`, url });
+    await navigator.clipboard.writeText(url);
+    if (button === $('share_button')) $('play_status').textContent = 'Link copied';
+    else button.textContent = 'Link copied';
+  } catch (error) {
+    if (error.name !== 'AbortError') prompt('Copy this link to share the puzzle:', url);
+  }
+}
+
 // ----- Settings -----
 
 /** @private */
 function drawSettings() {
   $('match_directions').checked = !settings.directions;
   $('show_timer').checked = settings.show_timer;
+  $('sounds').checked = settings.sounds;
+  drawSegments('look_picker', 'look', [['auto', 'Match phone'], ['light', 'Light'], ['dark', 'Dark']], applyLook);
   const active = activeDirections();
   const buttons = Object.entries(DIRECTIONS).map(([key, { dx, dy, label }]) => {
     const button = make('button', { type: 'button', ariaLabel: label });
@@ -466,15 +607,31 @@ async function downloadAll() {
 
 /** @private */
 function showScreen() {
+  // Links that make a puzzle first: swap in its own address, so Back still goes home.
+  if (location.hash === '#daily') return location.replace(`#puzzle/${addGame({ id: `daily-${today()}`, ...makeDaily(today()) })}`);
+  const packed = location.hash.match(/^#shared\/(.+)/)?.[1], shared = packed && unpackPuzzle(packed);
+  if (shared) {
+    // The same link always opens the same saved puzzle.
+    let code = 0;
+    for (const letter of packed) code = (Math.imul(code, 31) + letter.charCodeAt(0)) >>> 0;
+    return location.replace(`#puzzle/${addGame({ id: `shared-${code.toString(36)}`, ...shared })}`);
+  }
+
   const id = location.hash.match(/^#puzzle\/(.+)/)?.[1];
   document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close());
   if (game && !game.finished_at && store.games.some(saved => saved.id === game.id)) store.saveGame(game);
   game = store.games.find(saved => saved.id === id) ?? null;
-  trace = first_cell = cursor = hint = null;
+  trace = first_cell = cursor = hint = turn = null;
   $('home').hidden = Boolean(game);
   $('play').hidden = !game;
+  $('board').classList.remove('celebrating');
+  $('finished_share_button').textContent = 'Share this puzzle';
   scrollTo(0, 0);
+  drawPens();
+  $('theme_message').textContent = packed ? 'That puzzle link is incomplete. Ask for it again.' : '';
   if (!game) return drawHome();
+  $('play_pens').hidden = Boolean(game.players);
+  $('race_bar').hidden = !game.players;
   $('play_name').textContent = game.title;
   $('hint_button').disabled = Boolean(game.finished_at);
   $('announce').textContent = game.note;
@@ -490,6 +647,8 @@ $('theme_input').oninput = event => { setThemeText(event.target.value); $('theme
 $('theme_input').onscroll = event => { $('theme_marker').scrollLeft = event.target.scrollLeft; };
 $('theme_form').onsubmit = event => { event.preventDefault(); document.activeElement.blur(); startTyped(); };
 $('hint_button').onclick = giveHint;
+$('share_button').onclick = event => sharePuzzle(event.currentTarget);
+$('finished_share_button').onclick = event => sharePuzzle(event.currentTarget);
 $('again_button').onclick = () => playAgain(game.difficulty);
 $('harder_button').onclick = () => {
   const levels = Object.keys(DIFFICULTIES);
@@ -503,6 +662,7 @@ $('match_directions').onchange = event => {
   drawSettings();
 };
 $('show_timer').onchange = event => { settings.show_timer = event.target.checked; store.saveSettings(); };
+$('sounds').onchange = event => { settings.sounds = event.target.checked; store.saveSettings(); wakeSound(); };
 $('download_button').onclick = downloadAll;
 $('delete_button').onclick = () => {
   if (!confirm('Delete every saved puzzle on this device? This can\u2019t be undone.')) return;
@@ -521,11 +681,16 @@ setInterval(() => {
   drawStatus();
 }, 1000);
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !game) drawHome();  // the day may have changed
   if (document.hidden && game && !game.finished_at) store.saveGame(game);
 });
 
+// Capture phase, so sound is awake before the tap it belongs to is handled.
+addEventListener('pointerup', wakeSound, true);
+addEventListener('click', wakeSound, true);
+
 listenToBoard();
-drawPens();
+applyLook();
 showScreen();
 addEventListener('hashchange', showScreen);
 if (settings.downloaded_data === DATA) Object.assign($('download_button'), { textContent: 'All themes downloaded', disabled: true });

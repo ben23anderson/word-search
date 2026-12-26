@@ -6,9 +6,12 @@
   --pen: #ffd93b; --pen_ink: #17212c;
   --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+/* Dark: when the phone is dark, unless Light was chosen; or when Dark was chosen. */
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #12181f; --sheet: #1c252f; --ink: #edf2f6; --soft: #a0aebb; --line: #33404d; --danger: #ff9c92; }
+  :root:not([data-look=light]) { --paper: #12181f; --sheet: #1c252f; --ink: #edf2f6; --soft: #a0aebb; --line: #33404d; --danger: #ff9c92; }
 }
+:root[data-look=dark] { color-scheme: dark; --paper: #12181f; --sheet: #1c252f; --ink: #edf2f6; --soft: #a0aebb; --line: #33404d; --danger: #ff9c92; }
+:root[data-look=light] { color-scheme: light; }
 
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -59,6 +62,7 @@ h2 { font-size: 1.05rem; }
 .segments input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .segments input:focus-visible + span { outline: 3px solid var(--soft); outline-offset: 2px; }
 .field { margin-top: 24px; }
+#look_picker { margin-top: 14px; }
 
 /* ----- Highlighter pens ----- */
 .pens { display: flex; align-items: center; justify-content: space-between; gap: 2px; min-height: 52px; }
@@ -68,6 +72,14 @@ h2 { font-size: 1.05rem; }
 .pen_custom i { background: conic-gradient(#ff6b6b, #ffd93b, #6fdc6f, #5cc8ff, #b78cff, #ff6b6b); display: grid; place-items: center; }
 .pen_custom i::after { content: "+"; font: 700 18px/1 var(--font); color: #17212c; background: #fff; border-radius: 50%; width: 18px; height: 18px; display: grid; place-items: center; }
 .pen_custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+
+/* ----- Daily puzzle ----- */
+#daily_card { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 28px; padding: 13px 16px; border-radius: 14px; background: var(--sheet); border: 1.5px solid var(--line); color: inherit; text-decoration: none; }
+#daily_card b, #daily_card small { display: block; }
+#daily_card small { color: var(--soft); font-size: .92rem; }
+#daily_streak { flex: none; padding: 2px 9px; border-radius: 7px 3px 8px 3px; background: var(--pen); color: var(--pen_ink); font-weight: 700; font-size: .95rem; }
+#daily_streak:empty { display: none; }
+#race_note { margin: 8px 0 0; }
 
 /* ----- Saved puzzles and categories ----- */
 section { margin-top: 34px; }
@@ -87,6 +99,7 @@ section { margin-top: 34px; }
 /* ----- Puzzle: fits one phone screen, no page scrolling ----- */
 #play { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; padding-inline: max(10px, env(safe-area-inset-left)); -webkit-user-select: none; user-select: none; }
 #play .bar { flex: none; padding: 0 8px; }
+#share_button { margin: 0; }
 .play_title { position: relative; flex: 1; min-width: 0; padding: 0 12px; text-align: center; }
 .play_title h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .play_title p { font-size: .84rem; color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -110,6 +123,20 @@ section { margin-top: 34px; }
 #word_list .hinted { box-shadow: inset 0 0 0 2px var(--ink); }
 #play .pens { flex: none; padding: 0 6px; }
 
+/* Two players: tap your color to claim the next word. */
+#race_bar { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 4px 6px 8px; }
+#race_bar button { display: flex; align-items: center; justify-content: space-between; min-height: 54px; padding: 0 16px; border: 3px solid var(--swatch); border-radius: 16px; font-weight: 700; }
+#race_bar button b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+#race_bar button[aria-pressed=true] { background: var(--swatch); color: var(--swatch_ink); }
+#race_bar.nudge button { animation: nudge .35s; }
+@keyframes nudge { 30% { transform: translateY(-5px); } 70% { transform: translateY(2px); } }
+
+/* Finished: the hidden words glow one after another and the rest fades back. */
+#board.finished text { opacity: .16; transition: opacity .6s; }
+#board.finished text.used { opacity: 1; }
+#board.celebrating line:not(.edge) { animation: celebrate .5s ease-out backwards; animation-delay: calc(var(--order) * 75ms); }
+@keyframes celebrate { from { stroke-width: .3; opacity: .25; } 55% { stroke-width: 1.05; opacity: 1; } }
+
 /* ----- Sheets ----- */
 dialog { width: 100%; max-width: 560px; max-height: 88dvh; margin: auto auto 0; padding: 22px 20px calc(24px + env(safe-area-inset-bottom)); border: 0; border-radius: 22px 22px 0 0; background: var(--sheet); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 dialog::backdrop { background: rgb(10 16 22 / .45); }
@@ -125,6 +152,7 @@ dialog h3 { margin: 26px 0 8px; font-size: 1.05rem; }
 #finished_sheet .secondary { margin-top: 10px; }
 #finished_title { display: inline; padding: 2px 10px; margin-left: -4px; border-radius: 8px 4px 9px 4px; background: var(--pen); color: var(--pen_ink); font-size: 1.7rem; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 #finished_text { margin-top: 14px; }
+#finished_best { font-weight: 700; }
 .switch { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
 .switch input { appearance: none; flex: none; position: relative; width: 52px; height: 32px; border-radius: 16px; background: var(--soft); transition: background .15s; }
 .switch input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -142,6 +170,6 @@ dialog h3 { margin: 26px 0 8px; font-size: 1.05rem; }
   #board_area { grid-area: 1 / 1 / 4 / 2; padding: 6px 0; }
   #play .bar { grid-area: 1 / 2; }
   #word_list { grid-area: 2 / 2; max-height: none; align-content: start; }
-  #play .pens { grid-area: 3 / 2; }
+  #play .pens, #race_bar { grid-area: 3 / 2; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::backdrop { animation-duration: .01s !important; transition: none !important; } }

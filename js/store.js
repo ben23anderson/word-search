@@ -26,7 +26,13 @@ export const settings = {
   custom_colors: [],
   difficulty: 'medium',
   directions: null,  // null = follow the difficulty
+  players: 1,
+  color_two: '#6fd0ff',
   show_timer: true,
+  sounds: true,
+  look: 'auto',
+  best_times: {},  // seconds, by difficulty
+  daily_done: [],  // days finished on the day itself, for the streak
   recent_themes: [],
   ...read('word_search_settings', {}),
 };

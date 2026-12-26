@@ -27,13 +27,15 @@ const COMMON_LETTERS = 'EEEEEEAAAAAIIIIOOOORRRRNNNNTTTTLLLLSSSSUUDDDGGBBCCMMPPFF
 const CRUDE = 'SHPX FUVG PHAG GJNG PBPX QVPX CVFF NEFR JNAX FYHG JUBER GVGF PHZ ENCR ANMV SNT AVTT FCVP XVXR TBBX PBBA GHEQ CRAVF NAHF OVGPU'
   .replace(/[A-Z]/g, c => String.fromCharCode((c.charCodeAt(0) - 52) % 26 + 65)).split(' ');
 
+let random = Math.random;  // makePuzzle swaps this for a seeded one to make the daily puzzle
+
 export const lettersOf = text => text.normalize('NFD').toUpperCase().replace(/[^A-Z]/g, '');
 
 /** @private */
 function shuffle(list) {
   const copy = [...list];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -73,7 +75,7 @@ function findSpot(grid, letters, cols, rows, directions) {
       for (let x = 0; x < cols; x++) {
         const end_x = x + dx * (letters.length - 1), end_y = y + dy * (letters.length - 1);
         if (end_x < 0 || end_x >= cols || end_y < 0 || end_y >= rows) continue;
-        let score = Math.random() * 1.5;
+        let score = random() * 1.5;
         for (let i = 0; i < letters.length && score >= 0; i++) {
           const there = grid[(y + dy * i) * cols + x + dx * i];
           if (there === letters[i]) score += 1;
@@ -117,7 +119,8 @@ function readsCrude(grid, cols, rows) {
  * use_all is for a player's own list: every word that fits goes in.
  * Returns null if fewer than three words fit.
  */
-export function makePuzzle(words, difficulty, directions, use_all = false) {
+export function makePuzzle(words, difficulty, directions, use_all = false, random_source = Math.random) {
+  random = random_source;
   const level = DIFFICULTIES[difficulty];
   const { cols, rows } = level;
   const ordered = chooseWords(words, level, longestFit(cols, rows, directions), use_all);
@@ -154,7 +157,7 @@ export function makePuzzle(words, difficulty, directions, use_all = false) {
   const source = level.decoys ? best.placed.map(word => word.letters).join('') + COMMON_LETTERS : COMMON_LETTERS;
   let letters;
   for (let attempt = 0; attempt < 50; attempt++) {
-    letters = best.grid.map(letter => letter || source[Math.floor(Math.random() * source.length)]);
+    letters = best.grid.map(letter => letter || source[Math.floor(random() * source.length)]);
     if (!readsCrude(letters, cols, rows)) break;
   }
   return { cols, rows, letters: letters.join(''), words: shuffle(best.placed) };

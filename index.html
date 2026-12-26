@@ -10,6 +10,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Word Search">
+<script>
+  // Applies a chosen light or dark look before anything is drawn.
+  try { document.documentElement.dataset.look = JSON.parse(localStorage.word_search_settings).look ?? 'auto'; } catch {}
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -37,8 +41,13 @@
     <button id="theme_button" class="primary">Make my puzzle</button>
   </form>
 
+  <a id="daily_card" href="#daily"><span><b>Today’s puzzle</b><small id="daily_text"></small></span><span id="daily_streak"></span></a>
+
   <fieldset class="segments" id="difficulty_picker"><legend>Difficulty</legend></fieldset>
-  <div class="field"><h2>Highlighter</h2><div class="pens"></div></div>
+  <fieldset class="segments field" id="players_picker"><legend>Players</legend></fieldset>
+  <p class="note" id="race_note">Race on one phone. When you spot a word, tap your color, then mark it.</p>
+  <div class="field"><h2 id="pens_label">Highlighter</h2><div class="pens" data-setting="color"></div></div>
+  <div class="field" id="second_pens"><h2>Player 2</h2><div class="pens" data-setting="color_two"></div></div>
 
   <section id="continue_section" hidden><h2>Keep going</h2><div id="continue_list"></div></section>
   <section id="categories"></section>
@@ -49,11 +58,13 @@
   <header class="bar">
     <a class="icon_button" href="#" aria-label="Back to themes"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
     <div class="play_title"><h1 id="play_name"></h1><p id="play_status"></p><output id="trace" aria-live="off"></output></div>
+    <button id="share_button" class="icon_button" aria-label="Share this puzzle"><svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7l4-4 4 4M7 11H5v9.5h14V11h-2"/></svg></button>
     <button id="hint_button" class="text_button">Hint</button>
   </header>
   <div id="board_area"><svg id="board" tabindex="0" role="application" aria-label="Letter grid. Use the arrow keys to move, and Enter to mark the first and last letter of a word."></svg></div>
   <ul id="word_list" aria-label="Words to find"></ul>
-  <div class="pens"></div>
+  <div class="pens" data-setting="color" id="play_pens"></div>
+  <div id="race_bar" role="group" aria-label="Tap your color before marking a word"></div>
   <p id="announce" class="hidden_text" role="status"></p>
 </main>
 
@@ -61,8 +72,10 @@
 <dialog id="finished_sheet" aria-labelledby="finished_title">
   <h2 id="finished_title"></h2>
   <p id="finished_text"></p>
+  <p id="finished_best"></p>
   <button id="again_button" class="primary">Another one like this</button>
   <button id="harder_button" class="secondary">Make it harder</button>
+  <button id="finished_share_button" class="secondary">Share this puzzle</button>
   <button id="home_button" class="secondary">Pick a new theme</button>
 </dialog>
 
@@ -77,6 +90,8 @@
 
   <h3>While playing</h3>
   <label class="switch"><span>Show the timer</span><input type="checkbox" id="show_timer"></label>
+  <label class="switch"><span>Sounds</span><input type="checkbox" id="sounds"></label>
+  <fieldset class="segments" id="look_picker"><legend>Look</legend></fieldset>
 
   <h3>Playing offline</h3>
   <p class="note">The built-in categories work offline after your first visit. Download the rest to type any theme without a connection (about 30 MB).</p>

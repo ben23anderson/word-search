@@ -5,11 +5,12 @@
 const APP = 'word_app';
 const DATA = 'word_data_2';
 const APP_FILES = ['./', 'css/style.css', 'js/app.js', 'js/grid.js', 'js/themes.js', 'js/categories.js', 'js/store.js',
+  'js/daily.js', 'js/share.js', 'js/sound.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
-  event.waitUntil(caches.open(APP).then(cache => cache.addAll(APP_FILES)));
+  event.waitUntil(caches.open(APP).then(cache => cache.addAll(APP_FILES.map(path => new Request(path, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', event => {
