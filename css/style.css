@@ -131,6 +131,21 @@ section { margin-top: 34px; }
 #race_bar.nudge button { animation: nudge .35s; }
 @keyframes nudge { 30% { transform: translateY(-5px); } 70% { transform: translateY(2px); } }
 
+/* Several phones: who is playing and how many words each has found. */
+#room_bar, #room_players { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0; list-style: none; }
+#room_bar { flex: none; padding: 6px 6px 12px; }
+#room_bar li, #room_players li { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 11px; border-radius: 9px 4px 10px 4px; background: var(--swatch); color: var(--swatch_ink); font-weight: 700; font-size: .95rem; }
+#room_bar .me { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4.5px var(--ink); }
+#room_players { justify-content: flex-start; margin: 4px 0 20px; }
+#room_players li { padding: 8px 14px; font-size: 1.05rem; }
+.waiting #board, .waiting #word_list { visibility: hidden; }
+#room_title, #join_title { margin-bottom: 8px; }
+#room_sheet .secondary, #join_cancel { margin-top: 10px; }
+#together_options .note { margin: 8px 0 18px; }
+.name_field { display: block; margin: 18px 0 0; font-weight: 700; }
+.name_field input { display: block; width: 100%; height: 50px; margin-top: 8px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--sheet); font-weight: 500; }
+#join_message { min-height: 1.4em; margin: 8px 0; color: var(--soft); font-size: .95rem; }
+
 /* Finished: the hidden words glow one after another and the rest fades back. */
 #board.finished text { opacity: .16; transition: opacity .6s; }
 #board.finished text.used { opacity: 1; }
@@ -170,6 +185,6 @@ dialog h3 { margin: 26px 0 8px; font-size: 1.05rem; }
   #board_area { grid-area: 1 / 1 / 4 / 2; padding: 6px 0; }
   #play .bar { grid-area: 1 / 2; }
   #word_list { grid-area: 2 / 2; max-height: none; align-content: start; }
-  #play .pens, #race_bar { grid-area: 3 / 2; }
+  #play .pens, #race_bar, #room_bar { grid-area: 3 / 2; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::backdrop { animation-duration: .01s !important; transition: none !important; } }

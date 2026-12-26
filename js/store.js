@@ -32,6 +32,9 @@ export const settings = {
   sounds: true,
   look: 'auto',
   best_times: {},  // seconds, by difficulty
+  together_mode: 'team',
+  player_name: '',
+  signed_in: '',  // the account backing up this phone
   daily_done: [],  // days finished on the day itself, for the streak
   recent_themes: [],
   ...read('word_search_settings', {}),
@@ -39,23 +42,87 @@ export const settings = {
 
 export const saveSettings = () => write('word_search_settings', settings);
 
+// ----- Listeners: the backup follows changes through this -----
+const listeners = [];
+export const onChange = listener => listeners.push(listener);
+
+/** @private */
+const tell = change => listeners.forEach(listener => listener(change));
+
+/** Saves a new best time or daily finish. */
+export function saveProgress() {
+  saveSettings();
+  tell({ progress: true });
+}
+
 // ----- Puzzles, newest first -----
 export let games = read('word_search_games', []);
 
-export function saveGame(game) {
-  game.updated_at = Date.now();
-  games = [game, ...games.filter(other => other.id !== game.id)];
+/** @private Stores the list, newest first, keeping every unfinished puzzle and the latest finished ones. */
+function keepGames(list) {
   let finished = 0;
-  games = games.filter(other => !other.finished_at || ++finished <= FINISHED_KEPT);
+  games = list.sort((a, b) => b.updated_at - a.updated_at).filter(game => !game.finished_at || ++finished <= FINISHED_KEPT);
   return write('word_search_games', games);
 }
 
+export function saveGame(game) {
+  game.updated_at = Date.now();
+  const saved = keepGames([game, ...games.filter(other => other.id !== game.id)]);
+  tell({ game });
+  return saved;
+}
+
 export function deleteGame(id) {
-  games = games.filter(game => game.id !== id);
-  write('word_search_games', games);
+  keepGames(games.filter(game => game.id !== id));
+  tell({ deleted: [id] });
 }
 
 export function deleteAllGames() {
-  games = [];
-  write('word_search_games', games);
+  const deleted = games.map(game => game.id);
+  keepGames([]);
+  tell({ deleted });
+}
+
+/**
+ * Merges puzzles from the backup. The newer copy wins, but words found on
+ * either phone stay found. Returns puzzles whose copy here has more to send.
+ */
+export function receiveGames(incoming) {
+  const to_send = [];
+  let list = [...games];
+  for (const theirs of incoming) {
+    const mine = list.find(game => game.id === theirs.id);
+    if (theirs.deleted) {
+      if (mine && mine.updated_at <= theirs.updated_at) list = list.filter(game => game !== mine);
+      else if (mine) to_send.push(mine);
+      continue;
+    }
+    if (!mine) {
+      list.push(theirs);
+      continue;
+    }
+    if (mine.updated_at === theirs.updated_at) continue;
+    const mine_newer = mine.updated_at > theirs.updated_at;
+    const [newer, older] = mine_newer ? [mine, theirs] : [theirs, mine];
+    const words = newer.words.map((word, i) => !word.found && older.words[i]?.found ? older.words[i] : word);
+    const combined = words.some((word, i) => word !== newer.words[i]);
+    const finished_at = newer.finished_at ?? older.finished_at ?? (words.every(word => word.found) ? Date.now() : undefined);
+    // Changed in place, because the puzzle may be on screen.
+    Object.assign(mine, newer, { words, seconds: Math.max(mine.seconds, theirs.seconds) }, finished_at && { finished_at });
+    if (combined) mine.updated_at = Date.now();
+    if (mine_newer || combined) to_send.push(mine);
+  }
+  keepGames(list);
+  return to_send;
+}
+
+/** Merges best times and daily finishes. Returns true if this phone has something to add. */
+export function receiveProgress({ best_times = {}, daily_done = [] }) {
+  const days = [...new Set([...daily_done, ...settings.daily_done])].sort();
+  const best = { ...best_times };
+  for (const [level, seconds] of Object.entries(settings.best_times)) best[level] = Math.min(seconds, best[level] ?? Infinity);
+  settings.daily_done = days;
+  settings.best_times = best;
+  saveSettings();
+  return days.length > daily_done.length || Object.keys(best).some(level => best[level] !== best_times[level]);
 }

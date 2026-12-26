@@ -1,1 +1,17 @@
-{ "name": "word-search", "private": true, "type": "module", "scripts": { "start": "python3 -m http.server 8000", "test": "node --test" } }
+{
+  "name": "word-search",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/*.test.js",
+    "emulators": "npx firebase-tools emulators:start --project demo-word-search",
+    "test:rules": "node --test tests/firebase/rules.js",
+    "build:firebase": "esbuild tools/firebase_entry.js --bundle --format=esm --minify --target=safari15 --legal-comments=eof --outfile=js/vendor/firebase.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "esbuild": "^0.28.2",
+    "firebase": "^12.19.0"
+  }
+}

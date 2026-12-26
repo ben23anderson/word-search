@@ -46,6 +46,11 @@
   <fieldset class="segments" id="difficulty_picker"><legend>Difficulty</legend></fieldset>
   <fieldset class="segments field" id="players_picker"><legend>Players</legend></fieldset>
   <p class="note" id="race_note">Race on one phone. When you spot a word, tap your color, then mark it.</p>
+  <div id="together_options">
+    <p class="note" id="together_note"></p>
+    <fieldset class="segments" id="mode_picker"><legend>How to play</legend></fieldset>
+    <label class="name_field">Your name <input type="text" class="player_name" maxlength="12" autocomplete="given-name" autocapitalize="words"></label>
+  </div>
   <div class="field"><h2 id="pens_label">Highlighter</h2><div class="pens" data-setting="color"></div></div>
   <div class="field" id="second_pens"><h2>Player 2</h2><div class="pens" data-setting="color_two"></div></div>
 
@@ -64,6 +69,7 @@
   <div id="board_area"><svg id="board" tabindex="0" role="application" aria-label="Letter grid. Use the arrow keys to move, and Enter to mark the first and last letter of a word."></svg></div>
   <ul id="word_list" aria-label="Words to find"></ul>
   <div class="pens" data-setting="color" id="play_pens"></div>
+  <ul id="room_bar" aria-label="Players"></ul>
   <div id="race_bar" role="group" aria-label="Tap your color before marking a word"></div>
   <p id="announce" class="hidden_text" role="status"></p>
 </main>
@@ -77,6 +83,28 @@
   <button id="harder_button" class="secondary">Make it harder</button>
   <button id="finished_share_button" class="secondary">Share this puzzle</button>
   <button id="home_button" class="secondary">Pick a new theme</button>
+</dialog>
+
+<!-- Playing together: who is here, and the link to send -->
+<dialog id="room_sheet" aria-labelledby="room_title">
+  <h2 id="room_title"></h2>
+  <p class="note" id="room_note"></p>
+  <ul id="room_players" aria-label="Players here"></ul>
+  <button id="invite_button" class="primary">Send the link</button>
+  <button id="begin_button" class="secondary"></button>
+  <button id="leave_button" class="secondary">Back to themes</button>
+</dialog>
+
+<!-- Opening someone's link -->
+<dialog id="join_sheet" aria-labelledby="join_title">
+  <h2 id="join_title">Play together</h2>
+  <p class="note">A friend invited you to a word search. The other players will see your name.</p>
+  <form id="join_form">
+    <label class="name_field">Your name <input type="text" class="player_name" maxlength="12" autocomplete="given-name" autocapitalize="words"></label>
+    <p id="join_message" role="status"></p>
+    <button id="join_button" class="primary">Join</button>
+  </form>
+  <button id="join_cancel" class="secondary">Not now</button>
 </dialog>
 
 <!-- Settings -->
@@ -96,6 +124,12 @@
   <h3>Playing offline</h3>
   <p class="note">The built-in categories work offline after your first visit. Download the rest to type any theme without a connection (about 30 MB).</p>
   <button id="download_button" class="secondary">Download all themes</button>
+
+  <div id="backup_section">
+    <h3>Backup</h3>
+    <p class="note" id="backup_note" role="status"></p>
+    <button id="backup_button" class="secondary"></button>
+  </div>
 
   <h3>Saved puzzles</h3>
   <p class="note" id="saves_note"></p>
