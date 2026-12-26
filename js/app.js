@@ -5,7 +5,7 @@ import { SHARDS, findTheme, ownWords } from './themes.js';
 import { dailyTheme, makeDaily, streak, today } from './daily.js';
 import { checkPuzzle, packPuzzle, unpackPuzzle } from './share.js';
 import { cloud_ready } from './cloud.js';
-import { SEATS, claimWord, createRoom, joinRoom, linkNextRoom, startRace, watchRoom } from './together.js';
+import { SEATS, claimWord, createRoom, joinRoom, latestRoom, linkNextRoom, startRace, watchRoom } from './together.js';
 import { leaveAccount, prepareSignIn, signIn, startBackup } from './backup.js';
 import { playFinished, playFound, playSwipe, wakeSound } from './sound.js';
 import * as store from './store.js';
@@ -22,8 +22,11 @@ let first_cell = null;  // first letter, when tapping instead of dragging
 let cursor = null;      // keyboard position
 let turn = null;        // in a race, the player who buzzed in: 0 or 1
 let stop_watching = null;  // ends live updates for a game played together
+let group = null;       // the finished room whose players go on together
+let moving = false;     // already on the way to the group's next puzzle
 let invite = false;     // show the invite once a new game opens
 let notice = null;      // a passing message under the title: { text, until }
+let following = null;   // the finished puzzle we are about to leave with the group
 let hint = null;        // { word, step }: step 1 shades a quarter, step 2 circles a letter
 
 // ----- Small helpers -----
@@ -140,6 +143,36 @@ function drawInviteNote() {
     : 'Makes a surprise puzzle, then gives you a link to send. To choose, type a theme above or tap a category below.';
 }
 
+/** @private Shows who is coming along to the next puzzle. */
+function drawGroup() {
+  $('group_card').hidden = !group;
+  if (!group) return;
+  const names = group.players.filter(player => player.seat !== group.seat).map(player => player.name);
+  const friends = names.length ? new Intl.ListFormat('en').format(names) : 'your group';
+  $('group_text').textContent = group.next_room ? 'Your group has a new puzzle ready.' : `Playing with ${friends}. Pick a theme and everyone goes with you.`;
+  $('group_join').hidden = !group.next_room;
+}
+
+/** @private */
+function leaveGroup() {
+  group = null;
+  stop_watching?.();
+  stop_watching = null;
+  drawGroup();
+}
+
+/** @private Keeps the group's players and next puzzle up to date on the home screen. */
+function watchGroup() {
+  const watched = group;
+  stop_watching = watchRoom(group.id, ({ players, next_room }) => {
+    if (group !== watched) return;
+    if (players) group.players = players;
+    if (next_room !== undefined) group.next_room = next_room;
+    drawGroup();
+  }, () => {});
+  drawGroup();
+}
+
 /** @private */
 function drawNames() {
   document.querySelectorAll('.player_name').forEach(input => { if (input !== document.activeElement) input.value = settings.player_name; });
@@ -246,15 +279,23 @@ async function start(text, last_room = null) {
   if (!puzzle) return own ? 'Those words don\u2019t fit this grid. Try a harder level, which has more room.'
     : 'No words found for that. Try a simpler word, or type your own list with commas.';
 
+  if (settings.players === 'together') last_room ??= group;
   if (last_room || settings.players === 'together') {
     try {
-      let id = await createRoom({ title: text, difficulty: settings.difficulty, ...puzzle }, last_room?.mode ?? settings.together_mode);
-      if (last_room) id = await linkNextRoom(last_room.id, id);
+      moving = true;  // everyone else follows this phone
+      let id = await createRoom({ title: text, difficulty: settings.difficulty, ...puzzle }, last_room && last_room !== group ? last_room.mode : settings.together_mode);
+      if (last_room) {
+        const made = id;
+        id = await linkNextRoom(last_room.id, made);
+        if (id !== made) setTimeout(() => { if (game?.room?.id === id) notify('Someone in your group picked first'); }, 600);
+      }
       invite = !last_room;
       return await enterRoom(id);
     } catch (error) {
       console.warn('Together:', error.code ?? error.message);
       return 'Couldn\u2019t reach the other phones. Check your connection and try again.';
+    } finally {
+      moving = false;
     }
   }
 
@@ -278,7 +319,8 @@ async function enterRoom(id) {
   if (!puzzle) return 'That game can\u2019t be found. Ask for the link again.';
   // Replacing keeps the invite link out of the way, so Back goes home.
   const address = `#puzzle/${addGame({ id: `room-${id}`, ...puzzle, room: { id, mode: room.mode, seat, is_host, players: [], started_at: null } })}`;
-  if (location.hash.startsWith('#together/') || location.hash.startsWith('#puzzle/')) location.replace(address);
+  if (location.hash === address) showScreen();
+  else if (location.hash.startsWith('#together/') || location.hash.startsWith('#puzzle/')) location.replace(address);
   else location.hash = address;
 }
 
@@ -599,16 +641,27 @@ function showFinished() {
   $('again_button').textContent = game.room?.next_room ? 'Join the next puzzle' : 'Another one like this';
   $('harder_button').hidden = game.difficulty === 'expert' || Boolean(game.room?.next_room);
   if (!$('finished_sheet').open) $('finished_sheet').showModal();
+  followGroup();
+}
+
+/** @private Goes to the puzzle the group is on now. Any problem is written to message. */
+async function joinNext(room, message) {
+  if (moving) return;
+  moving = true;
+  try {
+    message.textContent = await enterRoom(await latestRoom(room.next_room)) ?? '';
+  } catch (error) {
+    console.warn('Together:', error.code ?? error.message);
+    message.textContent = 'Couldn\u2019t join. Check your connection and try again.';
+  }
+  moving = false;
 }
 
 /** @private Makes a fresh puzzle on the same theme. */
 async function playAgain(difficulty) {
   const { room, title } = game;
   $('finished_text').textContent = room ? 'Getting the next puzzle\u2026' : '';
-  if (room?.next_room) {
-    $('finished_text').textContent = await enterRoom(room.next_room).catch(() => 'Couldn\u2019t join. Check your connection and try again.') ?? '';
-    return;
-  }
+  if (room?.next_room) return joinNext(room, $('finished_text'));
   settings.difficulty = difficulty;
   store.saveSettings();
   $('finished_text').textContent = await start(title, room) ?? '';
@@ -616,7 +669,8 @@ async function playAgain(difficulty) {
 
 /** @private Opens the phone's share sheet, or copies the link where there isn't one. */
 async function sharePuzzle(button) {
-  const live = game.room && !game.finished_at;
+  // A group's link leads to whichever puzzle they are on, so it stays good after this one.
+  const live = game.room && button !== $('finished_share_button');
   const url = location.href.split('#')[0] + (live ? `#together/${game.room.id}` : `#shared/${packPuzzle(game)}`);
   try {
     if (navigator.share) return await navigator.share({ title: live ? `Play a word search with me: ${game.title}` : `Word search: ${game.title}`, url });
@@ -648,6 +702,9 @@ function drawRoom() {
   if (tags.length < SEATS && !game.finished_at) {
     tags.push(make('li', { className: 'add' }, make('button', { type: 'button', textContent: 'Invite', onclick: () => { invite = true; drawRoomSheet(); } })));
   }
+  if (game.finished_at && game.room.next_room) {
+    tags.push(make('li', { className: 'add' }, make('button', { type: 'button', textContent: 'Next puzzle', onclick: () => playAgain(game.difficulty) })));
+  }
   $('room_bar').replaceChildren(...tags);
 }
 
@@ -655,6 +712,16 @@ function drawRoom() {
 function watchGame() {
   const playing = game;
   let first = true;
+  // Signing in or out changes who this phone is, so make sure the seat is still ours.
+  if (!playing.finished_at) {
+    joinRoom(playing.room.id, settings.player_name, playing.room.seat).then(({ problem, seat, is_host }) => {
+      if (game !== playing) return;
+      if (problem) return notify(problem === 'full' ? 'This game already has six players' : 'This game is no longer available');
+      Object.assign(playing.room, { seat, is_host });
+      drawStatus();
+      drawRoomSheet();
+    }).catch(() => {});  // offline: carry on with the saved seat
+  }
   stop_watching = watchRoom(playing.room.id, state => {
     if (game !== playing) return;
     const fresh = applyRoom(state, first);
@@ -665,6 +732,7 @@ function watchGame() {
     drawRoomSheet();
     $('again_button').textContent = playing.room.next_room ? 'Join the next puzzle' : 'Another one like this';
     $('harder_button').hidden = playing.difficulty === 'expert' || Boolean(playing.room.next_room);
+    followGroup();
   }, () => { if (game === playing) notify('Not connected. Trying again\u2026'); });
 }
 
@@ -736,12 +804,27 @@ async function begin() {
   $('begin_button').disabled = false;
 }
 
+/** @private The game a link points to. A copied address names the sender's saved copy, which works too. */
+const linkedRoom = link => link.match(/#(?:together\/|puzzle\/room-)([A-Za-z0-9]{20})$/)?.[1];
+
+/** @private Moves on with the group a moment after someone picks the next puzzle. */
+function followGroup() {
+  const finished = game;
+  if (!finished?.room?.next_room || moving || !$('finished_sheet').open || finished === following) return;
+  following = finished;
+  $('finished_text').textContent = 'Your group has a new puzzle. Taking you there\u2026';
+  setTimeout(() => {
+    following = null;
+    if (game === finished && !moving && $('finished_sheet').open) playAgain(finished.difficulty);
+  }, 2500);
+}
+
 /** @private Joins the game in the address after someone opens an invite. */
 async function join() {
   $('join_button').disabled = true;
   $('join_message').textContent = 'Joining\u2026';
   try {
-    $('join_message').textContent = await enterRoom(location.hash.slice('#together/'.length)) ?? '';
+    $('join_message').textContent = await enterRoom(await latestRoom(linkedRoom(location.hash))) ?? '';
   } catch (error) {
     console.warn('Together:', error.code ?? error.message);
     $('join_message').textContent = 'Couldn\u2019t join. Check your connection and try again.';
@@ -866,10 +949,13 @@ function showScreen() {
     return location.replace(`#puzzle/${addGame({ id: `shared-${code.toString(36)}`, ...shared })}`);
   }
 
-  const room_id = location.hash.match(/^#together\/([A-Za-z0-9]{20})$/)?.[1];
-  if (room_id && store.games.some(saved => saved.id === `room-${room_id}`)) return location.replace(`#puzzle/room-${room_id}`);
+  const room_id = linkedRoom(location.hash), id = location.hash.match(/^#puzzle\/(.+)/)?.[1];
+  const day = id?.match(/^daily-(\d{4}-\d\d-\d\d)$/)?.[1];
+  if (day && day <= today()) addGame({ id, ...makeDaily(day) });
+  // A link to a game in progress here opens it. A finished one may have moved on, so ask the database.
+  const saved_room = room_id && store.games.find(saved => saved.id === `room-${room_id}`);
+  if (!id && saved_room && !saved_room.finished_at) return location.replace(`#puzzle/${saved_room.id}`);
 
-  const id = location.hash.match(/^#puzzle\/(.+)/)?.[1];
   document.querySelectorAll('dialog[open]').forEach(sheet => sheet.close());
   stop_watching?.();
   stop_watching = notice = null;
@@ -886,10 +972,14 @@ function showScreen() {
   $('theme_message').textContent = packed ? 'That puzzle link is incomplete. Ask for it again.' : '';
   if (!game) {
     drawHome();
+    drawGroup();
     if (room_id && cloud_ready) $('join_sheet').showModal();
+    else if (id) $('theme_message').textContent = 'That puzzle isn\u2019t saved on this phone. To send a puzzle, open it and use its share button.';
+    else if (group) watchGroup();
     else if (location.hash.startsWith('#together')) $('theme_message').textContent = 'That invite can\u2019t be opened. Ask for the link again.';
     return;
   }
+  if (game.room) group = null;
   $('play_pens').hidden = Boolean(game.players || game.room);
   $('room_bar').hidden = !game.room;
   $('share_button').ariaLabel = game.room ? 'Invite a friend' : 'Share this puzzle';
@@ -933,7 +1023,23 @@ $('harder_button').onclick = () => {
   const levels = Object.keys(DIFFICULTIES);
   playAgain(levels[levels.indexOf(game.difficulty) + 1]);
 };
-$('home_button').onclick = () => { location.hash = ''; };
+$('home_button').onclick = () => {
+  if (game.room) {
+    // Stay with the same friends: whatever is picked next, they come along.
+    group = game.room;
+    Object.assign(settings, { players: 'together', together_mode: group.mode });
+    store.saveSettings();
+  }
+  location.hash = '';
+};
+$('group_leave').onclick = leaveGroup;
+$('group_join').onclick = () => joinNext(group, $('group_text'));
+$('link_input').oninput = event => {
+  const id = linkedRoom(event.target.value.trim());
+  if (!id) return;
+  event.target.value = '';
+  location.hash = `together/${id}`;
+};
 
 $('match_directions').onchange = event => {
   settings.directions = event.target.checked ? null : [...activeDirections()];

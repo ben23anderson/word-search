@@ -1,5 +1,5 @@
 // Lets the app open and play offline.
-//   App files: answer from the cache, then refresh it for the next visit.
+//   App files: use the newest, or the saved copy if the network is slow or missing.
 //   Word data: kept once fetched. The files refer to each other, so after
 //   rebuilding data/, change the number in DATA here and in js/app.js.
 const APP = 'word_app';
@@ -37,6 +37,7 @@ self.addEventListener('fetch', event => {
     });
     if (!saved) return fresh;
     event.waitUntil(fresh.catch(() => {}));
-    return saved;
+    const slow = new Promise(resolve => setTimeout(resolve, 2500, saved));
+    return Promise.race([fresh.then(response => response.ok ? response : saved, () => saved), slow]);
   })());
 });

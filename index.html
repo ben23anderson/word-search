@@ -30,6 +30,11 @@
     </button>
   </header>
 
+  <section id="group_card" aria-label="Your group">
+    <p id="group_text" role="status"></p>
+    <button type="button" id="group_join" class="primary">Join the next puzzle</button>
+    <button type="button" id="group_leave" class="text_button">Leave the group</button>
+  </section>
   <form id="theme_form">
     <label for="theme_input">What should it be about?</label>
     <div class="theme_line">
@@ -52,6 +57,7 @@
     <label class="name_field">Your name <input type="text" class="player_name" maxlength="12" autocomplete="given-name" autocapitalize="words"></label>
     <button type="button" id="invite_friends_button" class="primary">Invite friends</button>
     <p class="note" id="invite_note" role="status"></p>
+    <label class="name_field">Were you sent a link? <input type="url" id="link_input" placeholder="Paste it here" autocomplete="off" autocapitalize="off"></label>
   </div>
   <div class="field"><h2 id="pens_label">Highlighter</h2><div class="pens" data-setting="color"></div></div>
   <div class="field" id="second_pens"><h2>Player 2</h2><div class="pens" data-setting="color_two"></div></div>

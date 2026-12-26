@@ -51,12 +51,26 @@ export async function joinRoom(id, name, preferred_seat) {
   }));
 }
 
+/** Follows a group from the game in their link to the one they are on now. */
+export async function latestRoom(id) {
+  const { firebase, db } = await withTimeout(connectPlayer());
+  return withTimeout(firebase.runTransaction(db, async transaction => {
+    const seen = new Set();
+    while (!seen.has(id)) {
+      seen.add(id);
+      const next_room = (await transaction.get(firebase.doc(db, 'rooms', id))).data()?.next_room;
+      if (next_room) id = next_room;
+    }
+    return id;
+  }));
+}
+
 /**
  * Calls changed({ started_at, next_room, players, finds }) on every change, with
  * only the parts that have loaded. Returns a function that stops watching.
  */
 export function watchRoom(id, changed, failed) {
-  let stopped = false, stops = [], retry, wait = 1000;
+  let stopped = false, stops = [], retry, word_count, wait = 1000;
   const state = {};
   const stopAll = () => { stops.forEach(stop => stop()); stops = []; };
 
@@ -78,7 +92,8 @@ export function watchRoom(id, changed, failed) {
       const millis = time => time?.toMillis?.() ?? null;
       stops = [
         firebase.onSnapshot(firebase.doc(db, 'rooms', id), room => {
-          const { started_at, next_room } = room.data({ serverTimestamps: 'estimate' }) ?? {};
+          const { started_at, next_room, words } = room.data({ serverTimestamps: 'estimate' }) ?? {};
+          word_count = words?.length;
           update({ started_at: millis(started_at), next_room });
         }, again),
         firebase.onSnapshot(firebase.collection(db, 'rooms', id, 'players'), players => {
@@ -97,15 +112,24 @@ export function watchRoom(id, changed, failed) {
   }
   watch();
 
-  // Firestore can stop sending changes without an error. Counting the finds costs
-  // one read, and shows when this phone has fallen behind.
+  // Firestore can stop sending changes without an error, so look for anything missed.
+  // Each look costs one read: the number of finds during a game, or the room itself
+  // while waiting for a race to start or for the next puzzle.
   const check = setInterval(async () => {
     if (document.hidden || !state.finds || retry) return;
     try {
       const { firebase, db } = await connectPlayer();
-      const count = (await firebase.getCountFromServer(firebase.collection(db, 'rooms', id, 'finds'))).data().count;
+      let behind;
+      if (state.started_at && state.finds.length < word_count) {
+        const { count } = (await firebase.getCountFromServer(firebase.collection(db, 'rooms', id, 'finds'))).data();
+        behind = () => state.finds.length < count;
+      } else {
+        const room = await firebase.runTransaction(db, transaction => transaction.get(firebase.doc(db, 'rooms', id)));
+        const { started_at, next_room } = room.data();
+        behind = () => Boolean(started_at) !== Boolean(state.started_at) || next_room !== state.next_room;
+      }
       await new Promise(resolve => setTimeout(resolve, 500));  // the change may be on its way
-      if (stopped || retry || state.finds.length >= count) return;
+      if (stopped || retry || !behind()) return;
       stopAll();
       watch();
     } catch {
